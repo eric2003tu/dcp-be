@@ -1,0 +1,82 @@
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { z } from 'zod';
+import { Permission, SignedIn } from '../access/permission.decorator.js';
+import { ApiErrors, ApiResult } from '../common/swagger.js';
+import { idParam } from '../common/schemas.js';
+import { CooperativesService } from './cooperatives.service.js';
+import {
+  CmisInfoDto,
+  CmisLookupQueryDto,
+  CmisLookupResultDto,
+  CooperativeDto,
+  PortfolioDto,
+  RegisterFromCmisDto,
+  RegisteredCooperativeDto,
+} from './dto/cooperatives.dto.js';
+
+@ApiTags('Cooperatives')
+@ApiErrors()
+@Controller('cooperatives')
+export class CooperativesController {
+  constructor(private readonly cooperatives: CooperativesService) {}
+
+  @Get()
+  @SignedIn()
+  @ApiOperation({ summary: 'Cooperatives in your scope (own, sector, district or all)' })
+  @ApiResult(CooperativeDto, { isArray: true })
+  list() {
+    return this.cooperatives.list();
+  }
+
+  @Get('registry')
+  @Permission('cooperatives.registry.view')
+  @ApiOperation({ summary: 'Cooperatives registered in DCS, with their CMIS record' })
+  @ApiResult(RegisteredCooperativeDto, { isArray: true })
+  registry() {
+    return this.cooperatives.registry();
+  }
+
+  @Get('portfolio')
+  @Permission('cooperatives.portfolio.view')
+  @ApiOperation({ summary: 'RCA portfolio: every cooperative’s health, activity and issues to follow up' })
+  @ApiResult(PortfolioDto)
+  portfolio() {
+    return this.cooperatives.portfolio();
+  }
+
+  @Get('cmis')
+  @Permission('cooperatives.cmis.retrieve')
+  @ApiOperation({ summary: 'Whether CMIS is connected (else sample references to try)' })
+  @ApiResult(CmisInfoDto)
+  cmisInfo() {
+    return this.cooperatives.cmisInfo();
+  }
+
+  @Get('cmis/lookup')
+  @Permission('cooperatives.cmis.retrieve')
+  @ApiOperation({ summary: 'Retrieve a cooperative from CMIS by Application Ref. No. or TIN and verify it' })
+  @ApiResult(CmisLookupResultDto)
+  lookup(@Query({ schema: CmisLookupQueryDto }) query: CmisLookupQueryDto) {
+    return this.cooperatives.lookup(query.query);
+  }
+
+  @Post('cmis/register')
+  @Permission('cooperatives.cmis.register')
+  @ApiOperation({
+    summary: 'Register a verified CMIS cooperative in DCS',
+    description: 'Retrieved and verified again on the server. Refused when a check fails; warnings must be confirmed.',
+  })
+  @ApiResult(z.object({ id: z.string(), name: z.string(), message: z.string() }), { status: 201 })
+  register(@Body({ schema: RegisterFromCmisDto }) body: RegisterFromCmisDto) {
+    return this.cooperatives.register(body.query, body.confirmedWarnings);
+  }
+
+  @Get(':id')
+  @SignedIn()
+  @ApiOperation({ summary: 'One cooperative in your scope' })
+  @ApiResult(CooperativeDto)
+  get(@Param('id', { schema: idParam }) id: string) {
+    return this.cooperatives.get(id);
+  }
+}

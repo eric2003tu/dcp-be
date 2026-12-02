@@ -1,0 +1,1022 @@
+// Digital Cooperative System (DCS) database.
+//
+// Conventions
+// - Records that the frontend shows with a reference (meetings, transactions,
+//   members…) use that reference as their primary key, e.g. "GA-2026-001".
+// - Every cooperative record carries the traceability fields the frontend's
+//   RecordMeta expects: cooperativeId, createdBy, createdAt, updatedBy,
+//   updatedAt and source.
+// - Business dates (meeting day, harvest date…) are `@db.Date`; moments are
+//   timestamps. Money is Decimal(18,2) in RWF.
+// - People are referred to by name, as in the frontend contract; actions that
+//   need an identity (votes, sign-in, ownership of uploads) also keep the
+//   account id.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ── Platform ────────────────────────────────────────────────────────────
+
+/// Atomic sequences for references such as MTG-2026-004.
+model Counter {
+  key   String @id
+  value Int
+}
+
+model Cooperative {
+  id               String    @id
+  name             String
+  sector           String
+  district         String
+  province         String    @default("")
+  /// RCA Application Ref. No. (CMIS).
+  ref              String?   @unique
+  tinNo            String?   @unique
+  /// Prefix of membership numbers, e.g. "ABK" for ABK-0204.
+  memberPrefix     String
+  /// Value of one share in RWF, set by the Board.
+  shareValue       Decimal   @default(5000) @db.Decimal(18, 2)
+  shareValueSetBy  String    @default("")
+  shareValueSetAt  DateTime?
+  /// The CMIS record it was registered from.
+  cmis             Json?
+  registeredAt     DateTime?
+  registeredById   String?
+  acceptedWarnings String[]  @default([])
+  source           String    @default("Entered in DCS")
+  createdAt        DateTime  @default(now())
+
+  accounts Account[]
+}
+
+model Account {
+  id                 String    @id @default(uuid())
+  username           String    @unique
+  name               String
+  email              String    @unique
+  phone              String    @default("")
+  role               String
+  cooperativeId      String?
+  cooperative        Cooperative? @relation(fields: [cooperativeId], references: [id])
+  /// Cooperative, sector, district or agency shown in the interface.
+  unit               String
+  status             String    @default("Active")
+  statusReason       String    @default("")
+  createdById        String?
+  createdAt          DateTime  @default(now())
+  lastLoginAt        DateTime?
+  passwordHash       String
+  mustChangePassword Boolean   @default(false)
+
+  notices AccountNotice[]
+
+  @@index([cooperativeId])
+  @@index([role])
+}
+
+/// Messages to an account holder about their own account, or reset requests
+/// sent to whoever opened an account.
+model AccountNotice {
+  id        String   @id @default(uuid())
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  at        DateTime @default(now())
+  /// credentials | password | status | reset-request
+  kind      String
+  title     String
+  detail    String
+  /// The account a reset request is about.
+  about     String?
+
+  @@index([accountId, at])
+}
+
+model AuditEvent {
+  id            BigInt   @id @default(autoincrement())
+  at            DateTime @default(now())
+  actor         String
+  actorId       String?
+  role          String?
+  action        String
+  module        String
+  /// Completed | Failed
+  result        String
+  recordId      String?
+  cooperativeId String?
+  detail        String?
+
+  @@index([at])
+  @@index([recordId])
+  @@index([cooperativeId, at])
+}
+
+model RefreshToken {
+  /// SHA-256 of the token.
+  id              String    @id
+  familyId        String
+  userId          String
+  createdAt       DateTime
+  expiresAt       DateTime
+  familyExpiresAt DateTime
+  usedAt          DateTime?
+  claims          Json?
+
+  @@index([familyId])
+  @@index([userId])
+  @@index([familyExpiresAt])
+}
+
+model RevokedTokenFamily {
+  familyId  String   @id
+  revokedAt DateTime @default(now())
+}
+
+model StoredFile {
+  id            String   @id @default(uuid())
+  name          String
+  docType       String
+  size          Int
+  mime          String
+  uploadedBy    String
+  uploadedById  String
+  uploadedAt    DateTime @default(now())
+  cooperativeId String?
+  blob          FileBlob?
+
+  @@index([cooperativeId])
+}
+
+/// File bytes, apart from their description so lists never load them.
+model FileBlob {
+  fileId  String     @id
+  file    StoredFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+  content Bytes
+}
+
+// ── Roles and privileges (System Administrator's changes to the matrix) ──
+
+model RoleSetting {
+  roleId         String   @id
+  name           String?
+  shortName      String?
+  description    String?
+  active         Boolean  @default(true)
+  inactiveReason String?
+  updatedBy      String
+  updatedAt      DateTime @updatedAt
+}
+
+model PrivilegeChange {
+  key               String   @id
+  label             String?
+  note              String?
+  active            Boolean?
+  /// Who holds it and how ({ roleId: level }); replaces the published assignment.
+  access            Json?
+  /// live | development | offline
+  availability      String   @default("live")
+  availabilityNote  String   @default("")
+  availabilityUntil String   @default("")
+  notify            Boolean  @default(true)
+  availabilityBy    String   @default("")
+  availabilityAt    DateTime?
+  updatedBy         String
+  updatedAt         DateTime @updatedAt
+}
+
+model CustomPrivilege {
+  key       String   @id
+  module    String
+  label     String
+  note      String   @default("")
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
+// ── Governance ──────────────────────────────────────────────────────────
+
+model GovernanceRules {
+  id                  Int      @id @default(1)
+  termYears           Int
+  maxConsecutiveTerms Int
+  termUpdatedBy       String
+  termUpdatedAt       DateTime
+}
+
+model LeaderCriterion {
+  id        String   @id @default(uuid())
+  text      String
+  required  Boolean
+  /// both | board | committee
+  appliesTo String   @default("both")
+  updatedBy String
+  updatedAt DateTime
+}
+
+model Announcement {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  title         String
+  body          String
+  audience      String
+  status        String
+  publishOn     DateTime @db.Date
+  expiresOn     DateTime @db.Date
+  attachment    String   @default("")
+  files         Json     @default("[]")
+  publishedBy   String   @default("")
+
+  @@index([cooperativeId, publishOn])
+}
+
+model Meeting {
+  id                   String    @id
+  cooperativeId        String
+  createdBy            String
+  createdAt            DateTime  @default(now())
+  updatedBy            String
+  updatedAt            DateTime  @updatedAt
+  source               String    @default("Entered in DCS")
+  title                String
+  description          String    @default("")
+  type                 String
+  date                 DateTime  @db.Date
+  time                 String
+  venue                String
+  quorumRule           String
+  status               String
+  invitationsSentBy    String    @default("")
+  invitationsSentAt    DateTime?
+  present              String[]  @default([])
+  attendanceVerifiedBy String    @default("")
+  quorum               String    @default("Not yet held")
+  quorumValidatedBy    String    @default("")
+  statusReason         String    @default("")
+
+  invitees MeetingInvitee[]
+  minutes  Minutes?
+
+  @@index([cooperativeId, date])
+}
+
+model MeetingInvitee {
+  id          Int       @id @default(autoincrement())
+  meetingId   String
+  meeting     Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  name        String
+  /// Pending | Accepted | Declined
+  response    String    @default("Pending")
+  reason      String    @default("")
+  respondedAt DateTime?
+
+  @@unique([meetingId, name])
+}
+
+model Minutes {
+  id            String    @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedBy     String
+  updatedAt     DateTime  @updatedAt
+  source        String    @default("Entered in DCS")
+  meetingId     String    @unique
+  meeting       Meeting   @relation(fields: [meetingId], references: [id])
+  meetingTitle  String
+  summary       String    @default("")
+  resolutions   String[]  @default([])
+  attachments   String[]  @default([])
+  files         Json      @default("[]")
+  audience      String
+  status        String
+  takenBy       String
+  reviewedBy    String    @default("")
+  validatedBy   String    @default("")
+  validatedAt   DateTime?
+  returnReason  String    @default("")
+
+  actionItems MinutesActionItem[]
+
+  @@index([cooperativeId])
+}
+
+model MinutesActionItem {
+  id        String    @id @default(uuid())
+  minutesId String
+  minutes   Minutes   @relation(fields: [minutesId], references: [id], onDelete: Cascade)
+  position  Int
+  task      String
+  owner     String
+  due       DateTime  @db.Date
+  done      Boolean   @default(false)
+  doneBy    String    @default("")
+  doneAt    DateTime?
+
+  @@index([minutesId, position])
+}
+
+model Election {
+  id            String    @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedBy     String
+  updatedAt     DateTime  @updatedAt
+  source        String    @default("Entered in DCS")
+  title         String
+  type          String
+  positions     String[]
+  votingDay     DateTime  @db.Date
+  status        String
+  /// Members eligible to vote, fixed when voting opens.
+  eligible      Int       @default(0)
+  note          String    @default("")
+  publishedBy   String    @default("")
+  publishedAt   DateTime?
+
+  candidates Candidate[]
+  ballots    Ballot[]
+
+  @@index([cooperativeId, votingDay])
+}
+
+model Candidate {
+  id         String   @id
+  electionId String
+  election   Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  seq        Int
+  name       String
+  position   String
+  /// Proposed | Approved | Claim | Replaced
+  status     String
+  claim      String   @default("")
+  replaces   String   @default("")
+  addedBy    String
+  reviewedBy String   @default("")
+  votes      Int      @default(0)
+
+  @@index([electionId, seq])
+}
+
+/// Who voted for which position. Secret: the choice is not kept with the voter.
+model Ballot {
+  id         Int      @id @default(autoincrement())
+  electionId String
+  election   Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  voterId    String
+  voter      String
+  position   String
+  at         DateTime @default(now())
+
+  @@unique([electionId, voterId, position])
+}
+
+// ── Membership and shares ───────────────────────────────────────────────
+
+model Member {
+  /// Membership number, e.g. ABK-0204.
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  name          String
+  nationalId    String   @unique
+  gender        String
+  birthYear     Int
+  phone         String   @default("")
+  joined        DateTime @db.Date
+  /// Shares subscribed (bought and verified).
+  shares        Int      @default(0)
+  /// Verified | Pending NIDA
+  nida          String
+  /// Pending | Active | Inactive
+  status        String
+  statusReason  String   @default("")
+
+  @@index([cooperativeId, name])
+}
+
+model ShareOffer {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  title         String
+  shareValue    Decimal  @db.Decimal(18, 2)
+  minShares     Int
+  maxShares     Int
+  installments  Int
+  closesOn      DateTime @db.Date
+  note          String   @default("")
+  status        String
+  publishedBy   String
+  publishedOn   DateTime @db.Date
+
+  @@index([cooperativeId, status])
+}
+
+model SharePayment {
+  /// Payment reference, e.g. SC-2402.
+  id            String    @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedBy     String
+  updatedAt     DateTime  @updatedAt
+  source        String    @default("Entered in DCS")
+  member        String
+  offerId       String    @default("")
+  shares        Int       @default(0)
+  amount        Decimal   @db.Decimal(18, 2)
+  type          String
+  method        String
+  transactionId String    @default("")
+  date          DateTime  @db.Date
+  /// Awaiting verification | Paid | Rejected
+  status        String
+  verifiedBy    String    @default("")
+  verifiedOn    DateTime? @db.Date
+  rejectReason  String    @default("")
+
+  @@index([cooperativeId, member])
+}
+
+/// Shares and profit returned to a member (auto-calculated).
+model SharePayout {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  member        String
+  reason        String
+  shares        Int
+  capital       Decimal  @db.Decimal(18, 2)
+  profit        Decimal  @db.Decimal(18, 2)
+  total         Decimal  @db.Decimal(18, 2)
+  date          DateTime @db.Date
+  /// Calculated | Paid
+  status        String
+
+  @@index([cooperativeId])
+}
+
+model MemberDocument {
+  /// CARD-2026-001, CERT-2026-031, REC-2026-002
+  id            String    @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedBy     String
+  updatedAt     DateTime  @updatedAt
+  source        String    @default("Entered in DCS")
+  kind          String
+  member        String
+  memberNumber  String
+  cooperative   String
+  shares        Int       @default(0)
+  value         Decimal   @default(0) @db.Decimal(18, 2)
+  title         String    @default("")
+  period        String    @default("")
+  reason        String    @default("")
+  validUntil    DateTime? @db.Date
+  issuedBy      String
+  issuedByRole  String
+  issuedOn      DateTime  @db.Date
+  chairperson   String    @default("")
+  secretary     String    @default("")
+  /// Issued | Replaced
+  status        String
+
+  @@index([cooperativeId, member])
+}
+
+// ── Production ──────────────────────────────────────────────────────────
+
+model Season {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  /// A | B | C
+  code      String
+  /// Persistent | Continuous
+  type      String
+  from      DateTime @db.Date
+  to        DateTime @db.Date
+  /// Open | Closed
+  status    String
+  updatedBy String
+  updatedAt DateTime
+}
+
+model CatalogueCluster {
+  id        Int      @id
+  name      String
+  english   String   @default("")
+  updatedBy String
+  updatedAt DateTime
+
+  valueChains CatalogueValueChain[]
+}
+
+model CatalogueValueChain {
+  id        Int              @id
+  name      String
+  clusterId Int
+  cluster   CatalogueCluster @relation(fields: [clusterId], references: [id])
+  isic      String
+  updatedBy String
+  updatedAt DateTime
+
+  categories CropCategory[]
+}
+
+model CropCategory {
+  id           String              @id @default(uuid())
+  valueChainId Int
+  valueChain   CatalogueValueChain @relation(fields: [valueChainId], references: [id])
+  name         String
+  updatedBy    String
+  updatedAt    DateTime
+
+  crops Crop[]
+}
+
+model Crop {
+  id         String       @id @default(uuid())
+  categoryId String
+  category   CropCategory @relation(fields: [categoryId], references: [id])
+  name       String
+  variety    String       @default("")
+  unit       String       @default("kg")
+  updatedBy  String
+  updatedAt  DateTime
+}
+
+/// A value chain a cooperative works in.
+model CoopValueChain {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  valueChainId  Int
+  valueChain    String
+  clusterId     Int
+  cluster       String
+  isic          String
+  /// Registered | Requested | Approved | Rejected
+  status        String
+  reason        String   @default("")
+  requestedBy   String   @default("")
+  reviewedBy    String   @default("")
+  reviewNote    String   @default("")
+
+  @@index([cooperativeId])
+}
+
+model Product {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  valueChain    String
+  category      String
+  name          String
+  variety       String   @default("")
+  unit          String   @default("kg")
+  /// Active | Inactive
+  status        String
+
+  @@index([cooperativeId])
+}
+
+model Plan {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  member        String
+  season        String
+  productId     String
+  product       String
+  valueChain    String
+  area          Float
+  /// Target in kg.
+  planned       Float
+  status        String
+  reviewedBy    String   @default("")
+  reason        String   @default("")
+
+  @@index([cooperativeId, member])
+}
+
+model Harvest {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  member        String
+  planId        String
+  productId     String
+  product       String
+  date          DateTime @db.Date
+  batch         String
+  grade         String
+  quantity      Float
+  loss          Float
+  net           Float
+  status        String
+  reviewedBy    String   @default("")
+  reason        String   @default("")
+
+  @@index([cooperativeId, member])
+  @@index([planId])
+}
+
+model Sale {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  member        String
+  productId     String
+  product       String
+  date          DateTime @db.Date
+  buyer         String
+  quantity      Float
+  price         Decimal  @db.Decimal(18, 2)
+  amount        Decimal  @db.Decimal(18, 2)
+  payment       String
+  status        String
+  reviewedBy    String   @default("")
+  reason        String   @default("")
+
+  @@index([cooperativeId, member])
+}
+
+// ── Finance ─────────────────────────────────────────────────────────────
+
+model BankAccount {
+  id             String   @id
+  cooperativeId  String
+  createdBy      String
+  createdAt      DateTime @default(now())
+  updatedBy      String
+  updatedAt      DateTime @updatedAt
+  source         String   @default("Entered in DCS")
+  bank           String
+  accountName    String
+  number         String   @unique
+  purpose        String
+  currency       String   @default("RWF")
+  openingBalance Decimal  @db.Decimal(18, 2)
+  openingDate    DateTime @db.Date
+  signatories    String[]
+  /// Active | Frozen | Closed
+  status         String
+  statusReason   String   @default("")
+
+  transactions Transaction[]
+
+  @@index([cooperativeId])
+}
+
+model Transaction {
+  /// Same as the reference, e.g. TR-2026-0123.
+  id            String      @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime    @default(now())
+  updatedBy     String
+  updatedAt     DateTime    @updatedAt
+  source        String      @default("Entered in DCS")
+  accountId     String
+  account       BankAccount @relation(fields: [accountId], references: [id])
+  /// Income | Expense | Transfer in | Transfer out | Reversal
+  type          String
+  /// +1 money in, -1 money out.
+  direction     Int
+  category      String
+  description   String
+  party         String
+  amount        Decimal     @db.Decimal(18, 2)
+  date          DateTime    @db.Date
+  method        String
+  files         Json        @default("[]")
+  status        String
+  recordedBy    String
+  validatedBy   String      @default("")
+  reason        String      @default("")
+  reversalOf    String      @default("")
+  transferId    String      @default("")
+
+  @@index([cooperativeId, date])
+  @@index([accountId, status])
+}
+
+model Transfer {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  fromAccountId String
+  toAccountId   String
+  amount        Decimal  @db.Decimal(18, 2)
+  reason        String
+  /// Pending approval | Approved | Rejected
+  status        String
+  requestedBy   String
+  decidedBy     String   @default("")
+  decisionNote  String   @default("")
+
+  @@index([cooperativeId])
+}
+
+model ProfitStatement {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  period        String
+  from          DateTime @db.Date
+  to            DateTime @db.Date
+  /// Empty for the whole cooperative, else one bank account.
+  accountId     String   @default("")
+  income        Decimal  @db.Decimal(18, 2)
+  expenses      Decimal  @db.Decimal(18, 2)
+  profit        Decimal  @db.Decimal(18, 2)
+  /// Pending validation | Validated | Returned
+  status        String
+  calculatedBy  String
+  validatedBy   String   @default("")
+  reason        String   @default("")
+
+  @@index([cooperativeId])
+}
+
+model BalanceSheet {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  asOf          DateTime @db.Date
+  /// [{ section: Assets | Liabilities | Equity, item, amount }]
+  lines         Json
+  status        String
+  recordedBy    String
+  validatedBy   String   @default("")
+  reason        String   @default("")
+
+  @@index([cooperativeId])
+}
+
+model LedgerEntry {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  date          DateTime @db.Date
+  entry         String
+  debit         Decimal  @db.Decimal(18, 2)
+  credit        Decimal  @db.Decimal(18, 2)
+  status        String
+  recordedBy    String
+  validatedBy   String   @default("")
+  reason        String   @default("")
+
+  @@index([cooperativeId, date])
+}
+
+// ── Assets and liabilities ──────────────────────────────────────────────
+
+model Asset {
+  /// Asset tag, e.g. AS-014.
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  name          String
+  category      String
+  acquired      DateTime @db.Date
+  custodian     String
+  cost          Decimal  @db.Decimal(18, 2)
+  /// Straight line | Reducing balance
+  method        String   @default("Straight line")
+  /// Yearly rate in percent.
+  rate          Float
+  /// Active | Inactive | Disposed
+  status        String
+  statusReason  String   @default("")
+
+  depreciation Depreciation[]
+
+  @@index([cooperativeId])
+}
+
+model Depreciation {
+  id            String   @id @default(uuid())
+  cooperativeId String
+  assetId       String
+  asset         Asset    @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  year          Int
+  method        String
+  rate          Float
+  charge        Decimal  @db.Decimal(18, 2)
+  /// Book value after this charge.
+  bookValue     Decimal  @db.Decimal(18, 2)
+  recordedBy    String
+  recordedAt    DateTime @default(now())
+
+  @@unique([assetId, year])
+}
+
+model Liability {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  party         String
+  /// Owed by the cooperative | Owed to the cooperative
+  direction     String
+  /// Loan | Supplier | Member | Other
+  kind          String   @default("Loan")
+  description   String   @default("")
+  principal     Decimal  @db.Decimal(18, 2)
+  /// Yearly interest rate in percent.
+  rate          Float
+  startDate     DateTime @db.Date
+  maturity      DateTime @db.Date
+  /// Active | Settled
+  status        String
+
+  installments LoanInstallment[]
+
+  @@index([cooperativeId])
+}
+
+model LoanInstallment {
+  id          String    @id @default(uuid())
+  liabilityId String
+  liability   Liability @relation(fields: [liabilityId], references: [id], onDelete: Cascade)
+  number      Int
+  of          Int
+  due         DateTime  @db.Date
+  amount      Decimal   @db.Decimal(18, 2)
+  principal   Decimal   @db.Decimal(18, 2)
+  interest    Decimal   @db.Decimal(18, 2)
+  /// Due | Paid
+  status      String
+  paidOn      DateTime? @db.Date
+  /// Proof of payment (FileRef) or a typed reference.
+  proof       Json?
+  markedBy    String    @default("")
+
+  @@unique([liabilityId, number])
+}
+
+// ── Compliance: audit, inspection, arbitration ──────────────────────────
+
+model ComplianceCase {
+  ref           String   @id
+  /// audit | inspection | arbitration
+  kind          String
+  title         String
+  cooperativeId String
+  cooperative   String
+  origin        String
+  requester     String
+  requesterId   String?
+  requesterRole String
+  urgency       String
+  requestedOn   DateTime @db.Date
+  description   String
+  stage         Int
+  status        String
+  category      String?
+  scope         String?
+  period        String?
+  lead          String?
+  team          String?
+  schedule      String?
+  location      String?
+  conflictCheck String?
+  records       Json?
+  checklist     Json?
+  findings      Json?
+  report        Json?
+  responses     Json?
+  closedReason  String?
+  decision      String?
+  dispute       Json?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([cooperativeId, requestedOn])
+}
+
+model ExternalReview {
+  ref           String   @id
+  caseRef       String
+  cooperativeId String
+  finding       String
+  requestedBy   String
+  requestedOn   DateTime @db.Date
+  reason        String
+  files         Int      @default(0)
+  stage         Int
+  officer       String?
+  reportSummary String?
+
+  @@index([caseRef])
+}
+
+model GaItem {
+  id            Int      @id @default(autoincrement())
+  caseRef       String
+  cooperativeId String
+  agendaItem    String
+  meetingDate   DateTime @db.Date
+  resolution    String   @default("")
+  /// Pending | Validated | Returned for clarification
+  decision      String
+  papers        String[]
+  quorum        String?
+  recordedBy    String?
+  note          String?
+
+  @@index([caseRef])
+}
+
+model CorrectiveAction {
+  ref           String   @id
+  caseRef       String
+  cooperativeId String
+  action        String
+  owner         String
+  ownerRole     String
+  due           DateTime @db.Date
+  evidence      String   @default("")
+  /// Pending | Submitted | Checked | Verified
+  verification  String
+  /// Open | Planned | Awaiting verification | Closed
+  status        String
+  progressNote  String?
+  returnReason  String?
+  verifiedBy    String?
+
+  @@index([caseRef])
+  @@index([cooperativeId, due])
+}

@@ -1,0 +1,129 @@
+{
+  "people": {
+    "member": "Jeanne Uwase",
+    "chair": "Emmanuel Habimana",
+    "viceChair": "Claudine Mukamana",
+    "secretary": "Eric Niyonzima",
+    "advisor": "Vestine Ingabire",
+    "scChair": "Jean Bosco Twizeyimana",
+    "scViceChair": "Alice Uwimana",
+    "scSecretary": "Patrick Nshimiyimana",
+    "manager": "Aimable Nkurunziza",
+    "accountant": "Josiane Uwamahoro",
+    "cashier": "Fabrice Ndayisaba",
+    "others": [
+      "Damascene Nsengiyumva",
+      "Odette Nyirahabimana",
+      "Innocent Hakizimana",
+      "Chantal Uwera"
+    ]
+  },
+  "cooperativeMembers": [
+    "Jeanne Uwase",
+    "Emmanuel Habimana",
+    "Claudine Mukamana",
+    "Eric Niyonzima",
+    "Vestine Ingabire",
+    "Jean Bosco Twizeyimana",
+    "Alice Uwimana",
+    "Patrick Nshimiyimana",
+    "Damascene Nsengiyumva",
+    "Odette Nyirahabimana",
+    "Innocent Hakizimana",
+    "Chantal Uwera"
+  ],
+  "shareValue": 5000,
+  "demoUsers": {
+    "member": {
+      "name": "Jeanne Uwase",
+      "email": "j.uwase@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "bod-chairperson": {
+      "name": "Emmanuel Habimana",
+      "email": "e.habimana@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "bod-vice-chairperson": {
+      "name": "Claudine Mukamana",
+      "email": "c.mukamana@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "bod-secretary": {
+      "name": "Eric Niyonzima",
+      "email": "e.niyonzima@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "bod-advisor": {
+      "name": "Vestine Ingabire",
+      "email": "v.ingabire@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "sc-chairperson": {
+      "name": "Jean Bosco Twizeyimana",
+      "email": "jb.twizeyimana@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "sc-vice-chairperson": {
+      "name": "Alice Uwimana",
+      "email": "a.uwimana@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "sc-secretary": {
+      "name": "Patrick Nshimiyimana",
+      "email": "p.nshimiyimana@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "dbe": {
+      "name": "Diane Umutoni",
+      "email": "d.umutoni@example.rw",
+      "unit": "Maraba Sector, Huye"
+    },
+    "dco": {
+      "name": "Olivier Mugisha",
+      "email": "o.mugisha@example.rw",
+      "unit": "Huye District"
+    },
+    "rca-staff": {
+      "name": "Grace Mutesi",
+      "email": "g.mutesi@rca.gov.rw",
+      "unit": "Rwanda Cooperative Agency"
+    },
+    "system-admin": {
+      "name": "Samuel Iradukunda",
+      "email": "s.iradukunda@rca.gov.rw",
+      "unit": "Rwanda Cooperative Agency"
+    },
+    "manager": {
+      "name": "Aimable Nkurunziza",
+      "email": "a.nkurunziza@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "accountant": {
+      "name": "Josiane Uwamahoro",
+      "email": "j.uwamahoro@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "cashier": {
+      "name": "Fabrice Ndayisaba",
+      "email": "f.ndayisaba@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "veterinary": {
+      "name": "Dr. Yves Kayitare",
+      "email": "y.kayitare@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "agronomist": {
+      "name": "Solange Murekatete",
+      "email": "s.murekatete@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    },
+    "logistics": {
+      "name": "Thierry Bizimana",
+      "email": "t.bizimana@example.rw",
+      "unit": "Abahuzamugambi Coffee Cooperative"
+    }
+  },
+  "demoPassword": "Demo@2026"
+}

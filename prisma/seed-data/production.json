@@ -1,0 +1,463 @@
+{
+  "products": [
+    {
+      "valueChain": "Ikawa",
+      "category": "Cherries",
+      "product": "Arabica red cherries",
+      "variety": "Bourbon",
+      "unit": "kg",
+      "status": "Active"
+    },
+    {
+      "valueChain": "Ikawa",
+      "category": "Processed coffee",
+      "product": "Fully washed parchment",
+      "variety": "Bourbon",
+      "unit": "kg",
+      "status": "Active"
+    },
+    {
+      "valueChain": "Ibishyimbo, Soya, amashaza",
+      "category": "Intercrop",
+      "product": "Climbing beans (ibishyimbo)",
+      "variety": "RWV 1129",
+      "unit": "kg",
+      "status": "Active"
+    }
+  ],
+  "seasons": [
+    {
+      "season": "2027 A",
+      "code": "A",
+      "type": "Persistent",
+      "from": "2026-09-01",
+      "to": "2027-01-31",
+      "status": "Open"
+    },
+    {
+      "season": "2026 B",
+      "code": "B",
+      "type": "Persistent",
+      "from": "2026-02-01",
+      "to": "2026-06-30",
+      "status": "Closed"
+    },
+    {
+      "season": "Coffee 2026",
+      "code": "C",
+      "type": "Continuous",
+      "from": "2026-01-01",
+      "to": "2026-12-31",
+      "status": "Open"
+    }
+  ],
+  "plans": [
+    {
+      "id": "PP-27A-001",
+      "member": "Jeanne Uwase",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.5,
+      "planned": 1200,
+      "harvested": 600,
+      "status": "Validated"
+    },
+    {
+      "id": "PP-27A-002",
+      "member": "Emmanuel Habimana",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.6,
+      "planned": 1350,
+      "harvested": 635,
+      "status": "Validated"
+    },
+    {
+      "id": "PP-27A-003",
+      "member": "Claudine Mukamana",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.6,
+      "planned": 1500,
+      "harvested": 670,
+      "status": "Validated"
+    },
+    {
+      "id": "PP-27A-004",
+      "member": "Eric Niyonzima",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.7,
+      "planned": 1650,
+      "harvested": 0,
+      "status": "Pending validation"
+    },
+    {
+      "id": "PP-27A-005",
+      "member": "Jean Bosco Twizeyimana",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.8,
+      "planned": 1800,
+      "harvested": 0,
+      "status": "Cancelled"
+    },
+    {
+      "id": "PP-27A-006",
+      "member": "Damascene Nsengiyumva",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.8,
+      "planned": 1950,
+      "harvested": 775,
+      "status": "Validated"
+    },
+    {
+      "id": "PP-27A-007",
+      "member": "Odette Nyirahabimana",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.9,
+      "planned": 2100,
+      "harvested": 810,
+      "status": "Validated"
+    },
+    {
+      "id": "PP-27A-008",
+      "member": "Innocent Hakizimana",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 0.9,
+      "planned": 2250,
+      "harvested": 0,
+      "status": "Pending validation"
+    },
+    {
+      "id": "PP-27A-009",
+      "member": "Chantal Uwera",
+      "season": "2027 A",
+      "valueChain": "Ikawa",
+      "product": "Arabica red cherries",
+      "area": 1,
+      "planned": 2400,
+      "harvested": 880,
+      "status": "Validated"
+    }
+  ],
+  "harvests": [
+    {
+      "id": "HV-4100",
+      "member": "Jeanne Uwase",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-1",
+      "grade": "Grade A",
+      "quantity": 320,
+      "loss": 10,
+      "net": 310,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4101",
+      "member": "Jeanne Uwase",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-1",
+      "grade": "Grade B",
+      "quantity": 280,
+      "loss": 14,
+      "net": 266,
+      "status": "In progress"
+    },
+    {
+      "id": "HV-4102",
+      "member": "Emmanuel Habimana",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-2",
+      "grade": "Grade A",
+      "quantity": 340,
+      "loss": 10,
+      "net": 330,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4103",
+      "member": "Emmanuel Habimana",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-2",
+      "grade": "Grade A",
+      "quantity": 295,
+      "loss": 15,
+      "net": 280,
+      "status": "Pending validation"
+    },
+    {
+      "id": "HV-4104",
+      "member": "Claudine Mukamana",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-3",
+      "grade": "Grade A",
+      "quantity": 360,
+      "loss": 11,
+      "net": 349,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4105",
+      "member": "Claudine Mukamana",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-3",
+      "grade": "Grade A",
+      "quantity": 310,
+      "loss": 16,
+      "net": 294,
+      "status": "In progress"
+    },
+    {
+      "id": "HV-4106",
+      "member": "Eric Niyonzima",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-4",
+      "grade": "Grade A",
+      "quantity": 380,
+      "loss": 11,
+      "net": 369,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4107",
+      "member": "Eric Niyonzima",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-4",
+      "grade": "Grade B",
+      "quantity": 325,
+      "loss": 16,
+      "net": 309,
+      "status": "Pending validation"
+    },
+    {
+      "id": "HV-4108",
+      "member": "Jean Bosco Twizeyimana",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-5",
+      "grade": "Grade A",
+      "quantity": 400,
+      "loss": 12,
+      "net": 388,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4109",
+      "member": "Jean Bosco Twizeyimana",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-5",
+      "grade": "Grade A",
+      "quantity": 340,
+      "loss": 17,
+      "net": 323,
+      "status": "In progress"
+    },
+    {
+      "id": "HV-4110",
+      "member": "Damascene Nsengiyumva",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-6",
+      "grade": "Grade A",
+      "quantity": 420,
+      "loss": 13,
+      "net": 407,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4111",
+      "member": "Damascene Nsengiyumva",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-6",
+      "grade": "Grade A",
+      "quantity": 355,
+      "loss": 18,
+      "net": 337,
+      "status": "Pending validation"
+    },
+    {
+      "id": "HV-4112",
+      "member": "Odette Nyirahabimana",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-7",
+      "grade": "Grade A",
+      "quantity": 440,
+      "loss": 13,
+      "net": 427,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4113",
+      "member": "Odette Nyirahabimana",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-7",
+      "grade": "Grade B",
+      "quantity": 370,
+      "loss": 19,
+      "net": 351,
+      "status": "In progress"
+    },
+    {
+      "id": "HV-4114",
+      "member": "Innocent Hakizimana",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-8",
+      "grade": "Grade A",
+      "quantity": 460,
+      "loss": 14,
+      "net": 446,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4115",
+      "member": "Innocent Hakizimana",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-8",
+      "grade": "Grade A",
+      "quantity": 385,
+      "loss": 19,
+      "net": 366,
+      "status": "Pending validation"
+    },
+    {
+      "id": "HV-4116",
+      "member": "Chantal Uwera",
+      "date": "2026-11-04",
+      "product": "Arabica red cherries",
+      "batch": "B-1104-9",
+      "grade": "Grade A",
+      "quantity": 480,
+      "loss": 14,
+      "net": 466,
+      "status": "Validated"
+    },
+    {
+      "id": "HV-4117",
+      "member": "Chantal Uwera",
+      "date": "2026-11-18",
+      "product": "Arabica red cherries",
+      "batch": "B-1118-9",
+      "grade": "Grade A",
+      "quantity": 400,
+      "loss": 20,
+      "net": 380,
+      "status": "In progress"
+    }
+  ],
+  "sales": [
+    {
+      "id": "SL-7300",
+      "member": "Jeanne Uwase",
+      "date": "2026-11-10",
+      "buyer": "Cooperative washing station",
+      "quantity": 300,
+      "price": 410,
+      "amount": 123000,
+      "payment": "Mobile money",
+      "status": "Validated"
+    },
+    {
+      "id": "SL-7301",
+      "member": "Emmanuel Habimana",
+      "date": "2026-11-10",
+      "buyer": "Rwanda Trading Company",
+      "quantity": 325,
+      "price": 410,
+      "amount": 133250,
+      "payment": "Unpaid",
+      "status": "Validated"
+    },
+    {
+      "id": "SL-7302",
+      "member": "Claudine Mukamana",
+      "date": "2026-11-10",
+      "buyer": "Cooperative washing station",
+      "quantity": 350,
+      "price": 410,
+      "amount": 143500,
+      "payment": "Mobile money",
+      "status": "Pending validation"
+    },
+    {
+      "id": "SL-7303",
+      "member": "Eric Niyonzima",
+      "date": "2026-11-10",
+      "buyer": "Rwanda Trading Company",
+      "quantity": 375,
+      "price": 410,
+      "amount": 153750,
+      "payment": "Mobile money",
+      "status": "Validated"
+    },
+    {
+      "id": "SL-7304",
+      "member": "Damascene Nsengiyumva",
+      "date": "2026-11-10",
+      "buyer": "Cooperative washing station",
+      "quantity": 400,
+      "price": 410,
+      "amount": 164000,
+      "payment": "Mobile money",
+      "status": "Validated"
+    },
+    {
+      "id": "SL-7305",
+      "member": "Odette Nyirahabimana",
+      "date": "2026-11-10",
+      "buyer": "Rwanda Trading Company",
+      "quantity": 425,
+      "price": 410,
+      "amount": 174250,
+      "payment": "Unpaid",
+      "status": "Pending validation"
+    },
+    {
+      "id": "SL-7306",
+      "member": "Innocent Hakizimana",
+      "date": "2026-11-10",
+      "buyer": "Cooperative washing station",
+      "quantity": 450,
+      "price": 410,
+      "amount": 184500,
+      "payment": "Mobile money",
+      "status": "Validated"
+    },
+    {
+      "id": "SL-7307",
+      "member": "Chantal Uwera",
+      "date": "2026-11-10",
+      "buyer": "Rwanda Trading Company",
+      "quantity": 475,
+      "price": 410,
+      "amount": 194750,
+      "payment": "Mobile money",
+      "status": "Validated"
+    }
+  ]
+}

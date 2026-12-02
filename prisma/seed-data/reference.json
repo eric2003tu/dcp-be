@@ -1,0 +1,1149 @@
+{
+  "clusters": [
+    {
+      "id": 1,
+      "name": "Ubuhinzi"
+    },
+    {
+      "id": 2,
+      "name": "Ubworozi"
+    },
+    {
+      "id": 3,
+      "name": "Kongera no gutunganya umusaruro"
+    },
+    {
+      "id": 4,
+      "name": "Uburobyi bw'amafi"
+    },
+    {
+      "id": 5,
+      "name": "Serivisi"
+    },
+    {
+      "id": 6,
+      "name": "Gutanga Serivisi z'imari"
+    },
+    {
+      "id": 7,
+      "name": "Transiporo"
+    },
+    {
+      "id": 8,
+      "name": "Ubucuruzi n'abaguzi"
+    },
+    {
+      "id": 9,
+      "name": "Ubukorikori n'ubugeni"
+    },
+    {
+      "id": 10,
+      "name": "Ubucukuzi"
+    },
+    {
+      "id": 11,
+      "name": "Ubwubatsi"
+    }
+  ],
+  "clusterEnglish": {
+    "1": "Agriculture",
+    "2": "Livestock",
+    "3": "Value addition and processing",
+    "4": "Fishing",
+    "5": "Services",
+    "6": "Financial services",
+    "7": "Transport",
+    "8": "Trade",
+    "9": "Art and craft",
+    "10": "Mining",
+    "11": "Construction"
+  },
+  "valueChains": [
+    {
+      "id": 1,
+      "name": "Ibigori",
+      "clusterId": 1,
+      "isic": "A011101"
+    },
+    {
+      "id": 2,
+      "name": "Ibihumyo / ibyobo",
+      "clusterId": 1,
+      "isic": "A011304"
+    },
+    {
+      "id": 3,
+      "name": "Ibirayi, amateke, ibijumba",
+      "clusterId": 1,
+      "isic": "A011308"
+    },
+    {
+      "id": 4,
+      "name": "Ibireti",
+      "clusterId": 1,
+      "isic": "A012803"
+    },
+    {
+      "id": 5,
+      "name": "Ibisheke",
+      "clusterId": 1,
+      "isic": "A011401"
+    },
+    {
+      "id": 6,
+      "name": "Ibishyimbo, Soya, amashaza",
+      "clusterId": 1,
+      "isic": "A011102"
+    },
+    {
+      "id": 7,
+      "name": "Ibiti by'ishyamba (Ubuhumbikiro), gutubura imbuto",
+      "clusterId": 1,
+      "isic": "A013001"
+    },
+    {
+      "id": 8,
+      "name": "Ibobere",
+      "clusterId": 1,
+      "isic": "A012504"
+    },
+    {
+      "id": 9,
+      "name": "Ibyatsi bivamo imibavu (Geranium, Patchouli)",
+      "clusterId": 1,
+      "isic": "A012803"
+    },
+    {
+      "id": 10,
+      "name": "Icyayi",
+      "clusterId": 1,
+      "isic": "A012701"
+    },
+    {
+      "id": 11,
+      "name": "Ikawa",
+      "clusterId": 1,
+      "isic": "A012701"
+    },
+    {
+      "id": 12,
+      "name": "Imboga",
+      "clusterId": 1,
+      "isic": "A011307"
+    },
+    {
+      "id": 13,
+      "name": "Imboga z'amababi",
+      "clusterId": 1,
+      "isic": "A011301"
+    },
+    {
+      "id": 14,
+      "name": "Imbuto (inkeri)",
+      "clusterId": 1,
+      "isic": "A012501"
+    },
+    {
+      "id": 15,
+      "name": "Imbuto (avoka, inanasi, imineke, ipapayi, imyembe)",
+      "clusterId": 1,
+      "isic": "A012201"
+    },
+    {
+      "id": 16,
+      "name": "Imbuto (Pommes n'izindi)",
+      "clusterId": 1,
+      "isic": "A012401"
+    },
+    {
+      "id": 17,
+      "name": "Imyumbati",
+      "clusterId": 1,
+      "isic": "A011308"
+    },
+    {
+      "id": 18,
+      "name": "Indabo",
+      "clusterId": 1,
+      "isic": "A011903"
+    },
+    {
+      "id": 19,
+      "name": "Ingano, uburo",
+      "clusterId": 1,
+      "isic": "A011101"
+    },
+    {
+      "id": 20,
+      "name": "Umuceri",
+      "clusterId": 1,
+      "isic": "A011201"
+    },
+    {
+      "id": 21,
+      "name": "Urutoki",
+      "clusterId": 1,
+      "isic": "A012201"
+    },
+    {
+      "id": 22,
+      "name": "Urubingo",
+      "clusterId": 1,
+      "isic": "A011901"
+    },
+    {
+      "id": 23,
+      "name": "Amafi",
+      "clusterId": 2,
+      "isic": "A032101"
+    },
+    {
+      "id": 24,
+      "name": "Amagweja",
+      "clusterId": 2,
+      "isic": "A014904"
+    },
+    {
+      "id": 25,
+      "name": "Amatungo magufi",
+      "clusterId": 2,
+      "isic": "A014401"
+    },
+    {
+      "id": 26,
+      "name": "Ingurube",
+      "clusterId": 2,
+      "isic": "A014501"
+    },
+    {
+      "id": 27,
+      "name": "Inka",
+      "clusterId": 2,
+      "isic": "A014101"
+    },
+    {
+      "id": 28,
+      "name": "Inkoko z'amagi",
+      "clusterId": 2,
+      "isic": "A014602"
+    },
+    {
+      "id": 29,
+      "name": "Inkoko zitanga inyama",
+      "clusterId": 2,
+      "isic": "A014601"
+    },
+    {
+      "id": 30,
+      "name": "Inkwavu",
+      "clusterId": 2,
+      "isic": "A014901"
+    },
+    {
+      "id": 31,
+      "name": "Inzuki",
+      "clusterId": 2,
+      "isic": "A014905"
+    },
+    {
+      "id": 32,
+      "name": "Amavuta",
+      "clusterId": 3,
+      "isic": "C105006"
+    },
+    {
+      "id": 33,
+      "name": "Divayi",
+      "clusterId": 3,
+      "isic": "C110201"
+    },
+    {
+      "id": 34,
+      "name": "Fromage",
+      "clusterId": 3,
+      "isic": "C105008"
+    },
+    {
+      "id": 35,
+      "name": "Gukora Bougies mu mishashara",
+      "clusterId": 3,
+      "isic": "C329012"
+    },
+    {
+      "id": 36,
+      "name": "Gukora imigati",
+      "clusterId": 3,
+      "isic": "C107101"
+    },
+    {
+      "id": 37,
+      "name": "Gutunganya amakara",
+      "clusterId": 3,
+      "isic": "A022004"
+    },
+    {
+      "id": 38,
+      "name": "Gutunganya amata",
+      "clusterId": 3,
+      "isic": "C105001"
+    },
+    {
+      "id": 39,
+      "name": "Gutunganya Ibiryo by'amatungo",
+      "clusterId": 3,
+      "isic": "C108002"
+    },
+    {
+      "id": 40,
+      "name": "Gutunganya impu",
+      "clusterId": 3,
+      "isic": "C101008"
+    },
+    {
+      "id": 41,
+      "name": "Ifu y'amafi + indagara",
+      "clusterId": 3,
+      "isic": "C102001"
+    },
+    {
+      "id": 42,
+      "name": "Ifu y'amata",
+      "clusterId": 3,
+      "isic": "C105003"
+    },
+    {
+      "id": 43,
+      "name": "Ifu y'ibigori, amasaka, uburo, ingano n'imyumbati",
+      "clusterId": 3,
+      "isic": "C106101"
+    },
+    {
+      "id": 44,
+      "name": "Inzoga zitazwe zidacaniriwe",
+      "clusterId": 3,
+      "isic": "C110204"
+    },
+    {
+      "id": 45,
+      "name": "Umutobe (imbuto n'imboga)",
+      "clusterId": 3,
+      "isic": "C103004"
+    },
+    {
+      "id": 46,
+      "name": "Youguart",
+      "clusterId": 3,
+      "isic": "C105007"
+    },
+    {
+      "id": 47,
+      "name": "Amafi (Tilapia, isambaza, indagara, inshonzi)",
+      "clusterId": 4,
+      "isic": "A031101"
+    },
+    {
+      "id": 48,
+      "name": "Abafundi n'abayede",
+      "clusterId": 5,
+      "isic": "F410007"
+    },
+    {
+      "id": 49,
+      "name": "Airtimes, Me2U",
+      "clusterId": 5,
+      "isic": "G474106"
+    },
+    {
+      "id": 50,
+      "name": "Gucumbikira abantu (Hoteli)",
+      "clusterId": 5,
+      "isic": "I551001"
+    },
+    {
+      "id": 51,
+      "name": "Gucunga Umutekano",
+      "clusterId": 5,
+      "isic": "N801005"
+    },
+    {
+      "id": 52,
+      "name": "Gufata neza imihanda",
+      "clusterId": 5,
+      "isic": "N812907"
+    },
+    {
+      "id": 53,
+      "name": "Guhanagura imyenda no kuyitera ipasi",
+      "clusterId": 5,
+      "isic": "S960102"
+    },
+    {
+      "id": 54,
+      "name": "Guherekeza, kurambagiza, kwambika abageni, ubukwe, ibirori",
+      "clusterId": 5,
+      "isic": "S960903"
+    },
+    {
+      "id": 55,
+      "name": "Guhuza abagurisha n'abagura",
+      "clusterId": 5,
+      "isic": "G461002"
+    },
+    {
+      "id": 56,
+      "name": "Gukodesha imodoka",
+      "clusterId": 5,
+      "isic": "H492303"
+    },
+    {
+      "id": 57,
+      "name": "Gukora isuku mu mihanda",
+      "clusterId": 5,
+      "isic": "N812907"
+    },
+    {
+      "id": 58,
+      "name": "Gukora isuku n'isukura",
+      "clusterId": 5,
+      "isic": "N912101"
+    },
+    {
+      "id": 59,
+      "name": "Gukora no gutunganya ubusitani",
+      "clusterId": 5,
+      "isic": "N813001"
+    },
+    {
+      "id": 60,
+      "name": "Gupakira no gupakurura imizigo",
+      "clusterId": 5,
+      "isic": "F410002"
+    },
+    {
+      "id": 61,
+      "name": "Gupfunyika, gufunika, gufubika ibindi",
+      "clusterId": 5,
+      "isic": "N829205"
+    },
+    {
+      "id": 62,
+      "name": "Gusana amapine y'ibinyabiziga",
+      "clusterId": 5,
+      "isic": "G452003"
+    },
+    {
+      "id": 63,
+      "name": "Gusana Ibikoresho by'itumanaho",
+      "clusterId": 5,
+      "isic": "S952201"
+    },
+    {
+      "id": 64,
+      "name": "Gusukura no gukwirakwiza amazi",
+      "clusterId": 5,
+      "isic": "E360003"
+    },
+    {
+      "id": 65,
+      "name": "Gutanga amahugurwa",
+      "clusterId": 5,
+      "isic": "P854901"
+    },
+    {
+      "id": 66,
+      "name": "Gutanga serivisi z'ikoranabuhanga",
+      "clusterId": 5,
+      "isic": "G479102"
+    },
+    {
+      "id": 67,
+      "name": "Gutegura ubukwe, inama n'ibindi birori",
+      "clusterId": 5,
+      "isic": "S960903"
+    },
+    {
+      "id": 68,
+      "name": "Gutembereza ba mukerarugendo",
+      "clusterId": 5,
+      "isic": "N791101"
+    },
+    {
+      "id": 69,
+      "name": "Gutera amarangi mu myenda",
+      "clusterId": 5,
+      "isic": "C131301"
+    },
+    {
+      "id": 70,
+      "name": "Gutera intanga no kuvura amatungo",
+      "clusterId": 5,
+      "isic": "A014103"
+    },
+    {
+      "id": 71,
+      "name": "Gutunganya ahantu ho kwidagadurira hubakwa ibibuga by imikino, amasomero, Cinema, Icyumba mberabyombi",
+      "clusterId": 5,
+      "isic": "S949701"
+    },
+    {
+      "id": 72,
+      "name": "Gutunganya amarimbi",
+      "clusterId": 5,
+      "isic": "S960303"
+    },
+    {
+      "id": 73,
+      "name": "Gutunganya inzara, gutunganya uruhu rwo mu maso, massage",
+      "clusterId": 5,
+      "isic": "S960203"
+    },
+    {
+      "id": 74,
+      "name": "Gutunganya no gukora Ibikoresho bikoresha harimo n'ibyitumanaho",
+      "clusterId": 5,
+      "isic": "S952101"
+    },
+    {
+      "id": 75,
+      "name": "Gutwaza ba mukerarugendo imizigo",
+      "clusterId": 5,
+      "isic": "H522401"
+    },
+    {
+      "id": 76,
+      "name": "Ikwirakwiza ry'Imbyino gakondo",
+      "clusterId": 5,
+      "isic": "J591301"
+    },
+    {
+      "id": 77,
+      "name": "Installation y'amashanyarazi no gucuruza ibikoresho by'amashanyarazi",
+      "clusterId": 5,
+      "isic": "F432101"
+    },
+    {
+      "id": 78,
+      "name": "Kogosha no guconga ubwanwa",
+      "clusterId": 5,
+      "isic": "S960202"
+    },
+    {
+      "id": 79,
+      "name": "Koza no guhanagura ibinyabiziga (ikinamba)",
+      "clusterId": 5,
+      "isic": "G452002"
+    },
+    {
+      "id": 80,
+      "name": "Kumesa imisatsi, kogosha n'indi mirimo y'ubwiza",
+      "clusterId": 5,
+      "isic": "S960201"
+    },
+    {
+      "id": 81,
+      "name": "Kwandikira abantu",
+      "clusterId": 5,
+      "isic": "C181201"
+    },
+    {
+      "id": 82,
+      "name": "Kwigisha gutwara ibinyabiziga",
+      "clusterId": 5,
+      "isic": "P854909"
+    },
+    {
+      "id": 83,
+      "name": "Kwizihiza ibitaramo",
+      "clusterId": 5,
+      "isic": "R932908"
+    },
+    {
+      "id": 84,
+      "name": "Mobile banking (Banks agents, Mobile money agent...)",
+      "clusterId": 5,
+      "isic": "K661905"
+    },
+    {
+      "id": 85,
+      "name": "Parkings",
+      "clusterId": 5,
+      "isic": "N829908"
+    },
+    {
+      "id": 86,
+      "name": "Restaurent na Bari",
+      "clusterId": 5,
+      "isic": "I561009"
+    },
+    {
+      "id": 87,
+      "name": "Ububiko/bw'ibintu",
+      "clusterId": 5,
+      "isic": "H521001"
+    },
+    {
+      "id": 88,
+      "name": "Ubujyanama (Ibaruramari, Igenzuramutungo, imisoro)",
+      "clusterId": 5,
+      "isic": "M692005"
+    },
+    {
+      "id": 89,
+      "name": "Ubujyanama bw'ubuzima",
+      "clusterId": 5,
+      "isic": "Q869001"
+    },
+    {
+      "id": 90,
+      "name": "Ubujyanama mu bucuruzi ku mishinga ibyara inyungu",
+      "clusterId": 5,
+      "isic": "K661902"
+    },
+    {
+      "id": 91,
+      "name": "Ubujyanama mu buhinzi n'ubworozi (harimo ikoranabuhanga)",
+      "clusterId": 5,
+      "isic": "M749012"
+    },
+    {
+      "id": 92,
+      "name": "Ubukanishi (Amagare)",
+      "clusterId": 5,
+      "isic": "S952901"
+    },
+    {
+      "id": 93,
+      "name": "Ubukanishi (amapikipiki)",
+      "clusterId": 5,
+      "isic": "G454005"
+    },
+    {
+      "id": 94,
+      "name": "Ubukanishi (imodoka)",
+      "clusterId": 5,
+      "isic": "G452001"
+    },
+    {
+      "id": 95,
+      "name": "Uburezi (Amashuri y'incuke)",
+      "clusterId": 5,
+      "isic": "SP851001"
+    },
+    {
+      "id": 96,
+      "name": "Uburezi (Amashuli yisumbye)",
+      "clusterId": 5,
+      "isic": "SP852101"
+    },
+    {
+      "id": 97,
+      "name": "Uburezi (amashuri abanza)",
+      "clusterId": 5,
+      "isic": "SP851002"
+    },
+    {
+      "id": 98,
+      "name": "Ubutubuzi bw'imbuto hagamijwe kuzikwirakwiza",
+      "clusterId": 5,
+      "isic": "A016401"
+    },
+    {
+      "id": 99,
+      "name": "Ubuvuzi bwa gihanga",
+      "clusterId": 5,
+      "isic": "Q869001"
+    },
+    {
+      "id": 100,
+      "name": "Ubuvuzi bw'amatungo",
+      "clusterId": 5,
+      "isic": "M750001"
+    },
+    {
+      "id": 101,
+      "name": "Ubwikorezi, kujyana ibicuruzwa mu bubiko no kubishikiriza ba nyirabyo",
+      "clusterId": 5,
+      "isic": "H522904"
+    },
+    {
+      "id": 102,
+      "name": "Kuzigama no kugurizanya (Umurenge SACCO)",
+      "clusterId": 6,
+      "isic": "K641903"
+    },
+    {
+      "id": 103,
+      "name": "Kuzigama no kugurizanya (Non Umurenge SACCO)",
+      "clusterId": 6,
+      "isic": "K641903"
+    },
+    {
+      "id": 104,
+      "name": "Gutanga inguzanyo nta kwakira amafaranga abitswa",
+      "clusterId": 6,
+      "isic": "K649201"
+    },
+    {
+      "id": 105,
+      "name": "Transiporo (Amagare)",
+      "clusterId": 7,
+      "isic": "H492201"
+    },
+    {
+      "id": 106,
+      "name": "Transiporo (Amapikipiki)",
+      "clusterId": 7,
+      "isic": "H492101"
+    },
+    {
+      "id": 107,
+      "name": "Transiporo (Buses, Coaster,..)",
+      "clusterId": 7,
+      "isic": "H492101"
+    },
+    {
+      "id": 108,
+      "name": "Transiporo (Camionnettes (imizigo))",
+      "clusterId": 7,
+      "isic": "H492301"
+    },
+    {
+      "id": 109,
+      "name": "Transiporo (Camions (imizigo))",
+      "clusterId": 7,
+      "isic": "H492301"
+    },
+    {
+      "id": 110,
+      "name": "Transiporo (Taxi Voitures)",
+      "clusterId": 7,
+      "isic": "H492101"
+    },
+    {
+      "id": 111,
+      "name": "Transport (Ubwato)",
+      "clusterId": 7,
+      "isic": "H501101"
+    },
+    {
+      "id": 112,
+      "name": "Aho banyera inzoga (Akabari)",
+      "clusterId": 8,
+      "isic": "I563005"
+    },
+    {
+      "id": 113,
+      "name": "Alimentation",
+      "clusterId": 8,
+      "isic": "G469001"
+    },
+    {
+      "id": 114,
+      "name": "Amafi n'ibiyakomokaho",
+      "clusterId": 8,
+      "isic": "G463006"
+    },
+    {
+      "id": 115,
+      "name": "Amagare n'ibyuma byayo",
+      "clusterId": 8,
+      "isic": "G464910"
+    },
+    {
+      "id": 116,
+      "name": "Amagi, imboga, imbuto, inyama, isukari, imigati, amandazi",
+      "clusterId": 8,
+      "isic": "G472101"
+    },
+    {
+      "id": 117,
+      "name": "Amakara",
+      "clusterId": 8,
+      "isic": "G466101"
+    },
+    {
+      "id": 118,
+      "name": "Amata n'ibiyakomokaho + amazi",
+      "clusterId": 8,
+      "isic": "A014102"
+    },
+    {
+      "id": 119,
+      "name": "Cantine",
+      "clusterId": 8,
+      "isic": "I562903"
+    },
+    {
+      "id": 120,
+      "name": "Ibihangano n'ubugeni",
+      "clusterId": 8,
+      "isic": "G475205"
+    },
+    {
+      "id": 121,
+      "name": "Ibikoresho by'ikoranabuhanga n'Itumanaho",
+      "clusterId": 8,
+      "isic": "G474105"
+    },
+    {
+      "id": 122,
+      "name": "Ibikoresho byo mu biro (amakaramu, ikaramu z'igiti, impapuro ..)",
+      "clusterId": 8,
+      "isic": "G476103"
+    },
+    {
+      "id": 123,
+      "name": "Ibikoresho byo mu biro",
+      "clusterId": 8,
+      "isic": "G476103"
+    },
+    {
+      "id": 124,
+      "name": "Ibikoresho byose biguriwe kuri Murandasi",
+      "clusterId": 8,
+      "isic": "G479102"
+    },
+    {
+      "id": 125,
+      "name": "Ibinyobwa (Ibisembuye n'ibidasembuye)",
+      "clusterId": 8,
+      "isic": "G472201"
+    },
+    {
+      "id": 126,
+      "name": "Ibiryo by'amatungo yororwa",
+      "clusterId": 8,
+      "isic": "G463013"
+    },
+    {
+      "id": 127,
+      "name": "Ibyuma bitandukanye",
+      "clusterId": 8,
+      "isic": "G466201"
+    },
+    {
+      "id": 128,
+      "name": "Ifu (ibigori, uburo, amasaka, ingano n'imyumbati)",
+      "clusterId": 8,
+      "isic": "G463008"
+    },
+    {
+      "id": 129,
+      "name": "Imbaho n'ibiti",
+      "clusterId": 8,
+      "isic": "G466301"
+    },
+    {
+      "id": 130,
+      "name": "Imboga n'imbuto",
+      "clusterId": 8,
+      "isic": "G472101"
+    },
+    {
+      "id": 131,
+      "name": "Imirimo ijyanye no kuvunja ifaranga",
+      "clusterId": 8,
+      "isic": "K661204"
+    },
+    {
+      "id": 132,
+      "name": "Imiti y'amatungo",
+      "clusterId": 8,
+      "isic": "G464908"
+    },
+    {
+      "id": 133,
+      "name": "Imyaka (ibigori, ibishyimbo, amasaka, soya, ibirayi)",
+      "clusterId": 8,
+      "isic": "G469001"
+    },
+    {
+      "id": 134,
+      "name": "Imyenda yo kwambara",
+      "clusterId": 8,
+      "isic": "G477101"
+    },
+    {
+      "id": 135,
+      "name": "Inkweto",
+      "clusterId": 8,
+      "isic": "G477105"
+    },
+    {
+      "id": 136,
+      "name": "Inyongeramusaruro (z'ubuhinzi, iz'ubworozi)",
+      "clusterId": 8,
+      "isic": "G477304"
+    },
+    {
+      "id": 137,
+      "name": "Inyongeramusaruro (z'ubuhinzi, iz'ubworozi)",
+      "clusterId": 8,
+      "isic": "G466902"
+    },
+    {
+      "id": 138,
+      "name": "Peteroli n'ibiyikomokaho",
+      "clusterId": 8,
+      "isic": "G466101"
+    },
+    {
+      "id": 139,
+      "name": "Ibikoresho by'ubwubatsi",
+      "clusterId": 8,
+      "isic": "G475201"
+    },
+    {
+      "id": 140,
+      "name": "Supamarketi",
+      "clusterId": 8,
+      "isic": "G469001"
+    },
+    {
+      "id": 141,
+      "name": "Ubuconsho",
+      "clusterId": 8,
+      "isic": "G471901"
+    },
+    {
+      "id": 142,
+      "name": "Umucanga n'amabye by'ubwubatsi",
+      "clusterId": 8,
+      "isic": "G466304"
+    },
+    {
+      "id": 143,
+      "name": "Umuriro w'amashanyarazi",
+      "clusterId": 8,
+      "isic": "D351004"
+    },
+    {
+      "id": 144,
+      "name": "Gufilima no gutunganya amafoto n'amashusho",
+      "clusterId": 9,
+      "isic": "J591202"
+    },
+    {
+      "id": 145,
+      "name": "Gukora amasabune",
+      "clusterId": 9,
+      "isic": "C202302"
+    },
+    {
+      "id": 146,
+      "name": "Gukora decoration",
+      "clusterId": 9,
+      "isic": "M741004"
+    },
+    {
+      "id": 147,
+      "name": "Gukora ibiryo bw'amatungo",
+      "clusterId": 9,
+      "isic": "C108002"
+    },
+    {
+      "id": 148,
+      "name": "Gukora imigongo (imitako)",
+      "clusterId": 9,
+      "isic": "G466305"
+    },
+    {
+      "id": 149,
+      "name": "Gukora imitako yo kwambara (inigi n'amaherena)",
+      "clusterId": 9,
+      "isic": "C132903"
+    },
+    {
+      "id": 150,
+      "name": "Gukora insimburangingo",
+      "clusterId": 9,
+      "isic": "C325012"
+    },
+    {
+      "id": 151,
+      "name": "Gukora piece de rechange mu mapine",
+      "clusterId": 9,
+      "isic": "C293001"
+    },
+    {
+      "id": 152,
+      "name": "Gutaka (amasaro)",
+      "clusterId": 9,
+      "isic": "R900003"
+    },
+    {
+      "id": 153,
+      "name": "Gutegura Ibitaramo by'umuziki",
+      "clusterId": 9,
+      "isic": "N823001"
+    },
+    {
+      "id": 154,
+      "name": "Gutera amarangi, kwandika, gushushanya ku myenda",
+      "clusterId": 9,
+      "isic": "R900003"
+    },
+    {
+      "id": 155,
+      "name": "Gutunganya amabuye y'agaciro",
+      "clusterId": 9,
+      "isic": "C243101"
+    },
+    {
+      "id": 156,
+      "name": "Gutunganya ibikomoka ku byuma, gusudira",
+      "clusterId": 9,
+      "isic": "C251104"
+    },
+    {
+      "id": 157,
+      "name": "Gutunganya impu",
+      "clusterId": 9,
+      "isic": "C151101"
+    },
+    {
+      "id": 158,
+      "name": "Ububaji",
+      "clusterId": 9,
+      "isic": "C162901"
+    },
+    {
+      "id": 159,
+      "name": "Ububoshyi (agaseke, imipira, tapis, intebe, ibirago,...)",
+      "clusterId": 9,
+      "isic": "R900003"
+    },
+    {
+      "id": 160,
+      "name": "Ububumbyi (amapave)",
+      "clusterId": 9,
+      "isic": "C239204"
+    },
+    {
+      "id": 161,
+      "name": "Ububumbyi (Amatafari, amategura, amavaze)",
+      "clusterId": 9,
+      "isic": "C239203"
+    },
+    {
+      "id": 162,
+      "name": "Ubucuzi",
+      "clusterId": 9,
+      "isic": "C259101"
+    },
+    {
+      "id": 163,
+      "name": "Ubudozi bw'imyenda no gufuma",
+      "clusterId": 9,
+      "isic": "C132101"
+    },
+    {
+      "id": 164,
+      "name": "Ubudozi bw'inkweto n'ibindi",
+      "clusterId": 9,
+      "isic": "C151204"
+    },
+    {
+      "id": 165,
+      "name": "Ubugeni bwo guhanga ibintu mu biti cyangwa mu ibumba",
+      "clusterId": 9,
+      "isic": "R900003"
+    },
+    {
+      "id": 166,
+      "name": "Ubuhanzi n'imbyino gakondo",
+      "clusterId": 9,
+      "isic": "R900001"
+    },
+    {
+      "id": 167,
+      "name": "Amabuye y'agaciro (Zahabu, Uranium, Kobaliti)",
+      "clusterId": 10,
+      "isic": "B072901"
+    },
+    {
+      "id": 168,
+      "name": "Amabuye y'agaciro (gasegereti, colta, wolfram)",
+      "clusterId": 10,
+      "isic": "B071001"
+    },
+    {
+      "id": 169,
+      "name": "Amabuye y'ubwubatsi",
+      "clusterId": 10,
+      "isic": "B081001"
+    },
+    {
+      "id": 170,
+      "name": "Gaz",
+      "clusterId": 10,
+      "isic": "B062001"
+    },
+    {
+      "id": 171,
+      "name": "Ishwagara",
+      "clusterId": 10,
+      "isic": "C239402"
+    },
+    {
+      "id": 172,
+      "name": "Kariyeri n'Umucanga",
+      "clusterId": 10,
+      "isic": "B081001"
+    },
+    {
+      "id": 173,
+      "name": "Nyiramugengeri",
+      "clusterId": 10,
+      "isic": "B052001"
+    },
+    {
+      "id": 174,
+      "name": "Peteroli",
+      "clusterId": 10,
+      "isic": "B061001"
+    },
+    {
+      "id": 175,
+      "name": "Amashuri",
+      "clusterId": 11,
+      "isic": "F410002"
+    },
+    {
+      "id": 176,
+      "name": "Biogaz",
+      "clusterId": 11,
+      "isic": "F432206"
+    },
+    {
+      "id": 177,
+      "name": "Ibiraro",
+      "clusterId": 11,
+      "isic": "F421003"
+    },
+    {
+      "id": 178,
+      "name": "Ibitaro",
+      "clusterId": 11,
+      "isic": "F410002"
+    },
+    {
+      "id": 179,
+      "name": "Imihanda",
+      "clusterId": 11,
+      "isic": "F421001"
+    },
+    {
+      "id": 180,
+      "name": "Inzu zitari izo guturamo",
+      "clusterId": 11,
+      "isic": "F410002"
+    },
+    {
+      "id": 181,
+      "name": "Inzu zo guturamo",
+      "clusterId": 11,
+      "isic": "F410001"
+    }
+  ]
+}

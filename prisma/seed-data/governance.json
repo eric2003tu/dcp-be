@@ -1,0 +1,153 @@
+{
+  "elections": [
+    {
+      "id": "EL-2026-02",
+      "title": "Board of Directors renewal",
+      "type": "BOD",
+      "positions": "Chair, Vice-Chair, Secretary",
+      "date": "2026-12-12",
+      "eligible": 412,
+      "cast": 0,
+      "status": "Scheduled"
+    },
+    {
+      "id": "EL-2026-01",
+      "title": "Supervisory Committee by-election",
+      "type": "Supervisory",
+      "positions": "Secretary",
+      "date": "2026-06-20",
+      "eligible": 398,
+      "cast": 354,
+      "status": "Closed"
+    },
+    {
+      "id": "EL-2023-01",
+      "title": "Board of Directors election",
+      "type": "BOD",
+      "positions": "All board positions",
+      "date": "2023-12-09",
+      "eligible": 351,
+      "cast": 309,
+      "status": "Closed"
+    }
+  ],
+  "voteResults": [
+    {
+      "election": "EL-2026-01",
+      "position": "SC Secretary",
+      "candidate": "Patrick Nshimiyimana",
+      "votes": 241,
+      "share": "68%",
+      "status": "Approved"
+    },
+    {
+      "election": "EL-2026-01",
+      "position": "SC Secretary",
+      "candidate": "Damascene Nsengiyumva",
+      "votes": 113,
+      "share": "32%",
+      "status": "Closed"
+    }
+  ],
+  "meetings": [
+    {
+      "id": "GA-2026-04",
+      "title": "Annual general assembly",
+      "type": "General Assembly",
+      "date": "2026-12-05",
+      "venue": "Cooperative hall, Maraba",
+      "invited": 412,
+      "confirmed": 286,
+      "attended": 0,
+      "quorumRule": "2/3",
+      "quorum": "Not yet held",
+      "status": "Scheduled"
+    },
+    {
+      "id": "GA-2026-03",
+      "title": "Extraordinary assembly: new washing station",
+      "type": "General Assembly",
+      "date": "2026-09-14",
+      "venue": "Cooperative hall, Maraba",
+      "invited": 405,
+      "confirmed": 301,
+      "attended": 312,
+      "quorumRule": "3/4",
+      "quorum": "Met",
+      "status": "Completed"
+    },
+    {
+      "id": "GA-2026-02",
+      "title": "Mid-year review",
+      "type": "General Assembly",
+      "date": "2026-07-11",
+      "venue": "Maraba Sector office",
+      "invited": 401,
+      "confirmed": 0,
+      "attended": 0,
+      "quorumRule": "2/3",
+      "quorum": "Not met",
+      "status": "Postponed"
+    }
+  ],
+  "minutes": [
+    {
+      "meeting": "GA-2026-03 · Extraordinary assembly",
+      "takenBy": "Eric Niyonzima",
+      "reviewedBy": "Jean Bosco Twizeyimana",
+      "resolutions": 4,
+      "updated": "2026-09-18",
+      "status": "Validated"
+    },
+    {
+      "meeting": "GA-2026-01 · Annual accounts",
+      "takenBy": "Eric Niyonzima",
+      "reviewedBy": "Jean Bosco Twizeyimana",
+      "resolutions": 6,
+      "updated": "2026-03-02",
+      "status": "Validated"
+    },
+    {
+      "meeting": "BM-2026-11 · Board meeting",
+      "takenBy": "Eric Niyonzima",
+      "reviewedBy": "Alice Uwimana",
+      "resolutions": 3,
+      "updated": "2026-11-03",
+      "status": "Pending validation"
+    },
+    {
+      "meeting": "BM-2026-12 · Board meeting",
+      "takenBy": "Eric Niyonzima",
+      "reviewedBy": "",
+      "resolutions": 0,
+      "updated": "2026-11-20",
+      "status": "Draft"
+    }
+  ],
+  "announcements": [
+    {
+      "title": "Annual general assembly on 5 December",
+      "audience": "All",
+      "author": "Emmanuel Habimana",
+      "published": "2026-11-15",
+      "expires": "2026-12-05",
+      "status": "Published"
+    },
+    {
+      "title": "Coffee cherry price for the B season",
+      "audience": "Members",
+      "author": "Emmanuel Habimana",
+      "published": "2026-11-02",
+      "expires": "2026-12-31",
+      "status": "Published"
+    },
+    {
+      "title": "Share capital installments due",
+      "audience": "Members",
+      "author": "Claudine Mukamana",
+      "published": "2026-08-01",
+      "expires": "2026-09-30",
+      "status": "Expired"
+    }
+  ]
+}

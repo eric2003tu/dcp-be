@@ -1,0 +1,402 @@
+{
+  "members": [
+    {
+      "number": "ABK-0120",
+      "name": "Jeanne Uwase",
+      "gender": "Female",
+      "age": "Adult",
+      "nationalId": "1 1970 8 •••• ••• 10",
+      "nida": "Verified",
+      "joined": "2012-01-15",
+      "shares": 5,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0127",
+      "name": "Emmanuel Habimana",
+      "gender": "Male",
+      "age": "Youth",
+      "nationalId": "1 1971 8 •••• ••• 11",
+      "nida": "Verified",
+      "joined": "2013-02-15",
+      "shares": 8,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0134",
+      "name": "Claudine Mukamana",
+      "gender": "Female",
+      "age": "Adult",
+      "nationalId": "1 1972 8 •••• ••• 12",
+      "nida": "Verified",
+      "joined": "2014-03-15",
+      "shares": 11,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0141",
+      "name": "Eric Niyonzima",
+      "gender": "Male",
+      "age": "Adult",
+      "nationalId": "1 1973 8 •••• ••• 13",
+      "nida": "Verified",
+      "joined": "2015-04-15",
+      "shares": 14,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0148",
+      "name": "Vestine Ingabire",
+      "gender": "Female",
+      "age": "Adult",
+      "nationalId": "1 1974 8 •••• ••• 14",
+      "nida": "Verified",
+      "joined": "2016-05-15",
+      "shares": 6,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0155",
+      "name": "Jean Bosco Twizeyimana",
+      "gender": "Male",
+      "age": "Youth",
+      "nationalId": "1 1975 8 •••• ••• 15",
+      "nida": "Verified",
+      "joined": "2017-06-15",
+      "shares": 9,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0162",
+      "name": "Alice Uwimana",
+      "gender": "Female",
+      "age": "Adult",
+      "nationalId": "1 1976 8 •••• ••• 16",
+      "nida": "Verified",
+      "joined": "2018-07-15",
+      "shares": 12,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0169",
+      "name": "Patrick Nshimiyimana",
+      "gender": "Male",
+      "age": "Adult",
+      "nationalId": "1 1977 8 •••• ••• 17",
+      "nida": "Verified",
+      "joined": "2019-08-15",
+      "shares": 15,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0176",
+      "name": "Damascene Nsengiyumva",
+      "gender": "Male",
+      "age": "Adult",
+      "nationalId": "1 1978 8 •••• ••• 18",
+      "nida": "Verified",
+      "joined": "2020-09-15",
+      "shares": 7,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0183",
+      "name": "Odette Nyirahabimana",
+      "gender": "Female",
+      "age": "Youth",
+      "nationalId": "1 1979 8 •••• ••• 19",
+      "nida": "Verified",
+      "joined": "2021-01-15",
+      "shares": 10,
+      "status": "Active"
+    },
+    {
+      "number": "ABK-0190",
+      "name": "Innocent Hakizimana",
+      "gender": "Male",
+      "age": "Adult",
+      "nationalId": "1 1980 8 •••• ••• 20",
+      "nida": "Pending",
+      "joined": "2022-02-15",
+      "shares": 13,
+      "status": "Pending"
+    },
+    {
+      "number": "ABK-0197",
+      "name": "Chantal Uwera",
+      "gender": "Female",
+      "age": "Adult",
+      "nationalId": "1 1981 8 •••• ••• 21",
+      "nida": "Verified",
+      "joined": "2023-03-15",
+      "shares": 5,
+      "status": "Inactive"
+    }
+  ],
+  "contributions": [
+    {
+      "reference": "SC-2400",
+      "member": "Jeanne Uwase",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2401",
+      "member": "Jeanne Uwase",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Pending"
+    },
+    {
+      "reference": "SC-2402",
+      "member": "Emmanuel Habimana",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2403",
+      "member": "Emmanuel Habimana",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Bank deposit",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2601",
+      "member": "Emmanuel Habimana",
+      "date": "2026-11-12",
+      "type": "Final installment",
+      "method": "Bank deposit",
+      "amount": 20000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2404",
+      "member": "Claudine Mukamana",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2405",
+      "member": "Claudine Mukamana",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2602",
+      "member": "Claudine Mukamana",
+      "date": "2026-11-12",
+      "type": "Final installment",
+      "method": "Bank deposit",
+      "amount": 35000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2406",
+      "member": "Eric Niyonzima",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2407",
+      "member": "Eric Niyonzima",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Bank deposit",
+      "amount": 10000,
+      "status": "Pending"
+    },
+    {
+      "reference": "SC-2408",
+      "member": "Vestine Ingabire",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2409",
+      "member": "Vestine Ingabire",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2604",
+      "member": "Vestine Ingabire",
+      "date": "2026-11-12",
+      "type": "Final installment",
+      "method": "Bank deposit",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2410",
+      "member": "Jean Bosco Twizeyimana",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2411",
+      "member": "Jean Bosco Twizeyimana",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Bank deposit",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2605",
+      "member": "Jean Bosco Twizeyimana",
+      "date": "2026-11-12",
+      "type": "Final installment",
+      "method": "Bank deposit",
+      "amount": 25000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2412",
+      "member": "Alice Uwimana",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2413",
+      "member": "Alice Uwimana",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Pending"
+    },
+    {
+      "reference": "SC-2414",
+      "member": "Patrick Nshimiyimana",
+      "date": "2026-03-10",
+      "type": "Installment 1 of 5",
+      "method": "Mobile money",
+      "amount": 10000,
+      "status": "Paid"
+    },
+    {
+      "reference": "SC-2415",
+      "member": "Patrick Nshimiyimana",
+      "date": "2026-09-10",
+      "type": "Installment 2 of 5",
+      "method": "Bank deposit",
+      "amount": 10000,
+      "status": "Paid"
+    }
+  ],
+  "payouts": [
+    {
+      "member": "Chantal Uwera",
+      "reason": "Left the cooperative",
+      "capital": 40000,
+      "profit": 6200,
+      "date": "2026-10-04",
+      "status": "Paid"
+    },
+    {
+      "member": "Innocent Hakizimana",
+      "reason": "Deceased (paid to heir)",
+      "capital": 55000,
+      "profit": 8100,
+      "date": "2026-07-21",
+      "status": "Paid"
+    }
+  ],
+  "certificates": [
+    {
+      "number": "CERT-2026-031",
+      "member": "Jeanne Uwase",
+      "shares": 5,
+      "value": 25000,
+      "issued": "",
+      "status": "Pending"
+    },
+    {
+      "number": "CERT-2026-032",
+      "member": "Emmanuel Habimana",
+      "shares": 6,
+      "value": 30000,
+      "issued": "2026-04-02",
+      "status": "Issued"
+    },
+    {
+      "number": "CERT-2026-033",
+      "member": "Claudine Mukamana",
+      "shares": 7,
+      "value": 35000,
+      "issued": "2026-04-02",
+      "status": "Issued"
+    },
+    {
+      "number": "CERT-2026-034",
+      "member": "Eric Niyonzima",
+      "shares": 8,
+      "value": 40000,
+      "issued": "",
+      "status": "Pending"
+    },
+    {
+      "number": "CERT-2026-035",
+      "member": "Vestine Ingabire",
+      "shares": 9,
+      "value": 45000,
+      "issued": "2026-04-02",
+      "status": "Issued"
+    },
+    {
+      "number": "CERT-2026-036",
+      "member": "Jean Bosco Twizeyimana",
+      "shares": 10,
+      "value": 50000,
+      "issued": "2026-04-02",
+      "status": "Issued"
+    },
+    {
+      "number": "CERT-2026-037",
+      "member": "Alice Uwimana",
+      "shares": 11,
+      "value": 55000,
+      "issued": "",
+      "status": "Pending"
+    },
+    {
+      "number": "CERT-2026-038",
+      "member": "Patrick Nshimiyimana",
+      "shares": 12,
+      "value": 60000,
+      "issued": "2026-04-02",
+      "status": "Issued"
+    }
+  ]
+}

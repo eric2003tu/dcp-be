@@ -1,0 +1,425 @@
+{
+  "cases": [
+    {
+      "ref": "AUD-2026-014",
+      "kind": "audit",
+      "title": "Annual audit 2025",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Planned by Supervisory Committee",
+      "requester": "Jean Bosco Twizeyimana",
+      "requesterRole": "SC Chairperson",
+      "urgency": "Normal",
+      "requestedOn": "2026-10-28",
+      "description": "Annual audit of financial transactions, internal controls and governance.",
+      "stage": 3,
+      "status": "In progress",
+      "category": "Annual",
+      "scope": "Financial transactions, controls and governance",
+      "period": "01 Jan – 31 Dec 2025",
+      "lead": "Supervisory Committee audit team",
+      "schedule": "02 – 06 Dec 2026",
+      "conflictCheck": "All assigned members declared",
+      "records": [
+        {
+          "item": "Financial statements",
+          "received": true
+        },
+        {
+          "item": "General ledger",
+          "received": true
+        },
+        {
+          "item": "Receipts & vouchers",
+          "received": true
+        },
+        {
+          "item": "Bank statements",
+          "received": false
+        },
+        {
+          "item": "Membership records",
+          "received": false
+        }
+      ]
+    },
+    {
+      "ref": "AUD-2026-012",
+      "kind": "audit",
+      "title": "Cherry payments, season 2026 B",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Requested by member",
+      "requester": "Jeanne Uwase",
+      "requesterRole": "Member",
+      "urgency": "Urgent",
+      "requestedOn": "2026-08-19",
+      "description": "Members asked for a check of cherry payment calculations for season 2026 B.",
+      "stage": 5,
+      "status": "Draft report",
+      "category": "Requested",
+      "scope": "Cherry payments to members, season 2026 B",
+      "period": "Feb – Jun 2026",
+      "lead": "Jean Bosco Twizeyimana",
+      "schedule": "15 – 19 Sep 2026",
+      "conflictCheck": "All assigned members declared",
+      "records": [
+        {
+          "item": "Payment sheets",
+          "received": true
+        },
+        {
+          "item": "Harvest records",
+          "received": true
+        },
+        {
+          "item": "Bank transfers",
+          "received": true
+        }
+      ],
+      "findings": [
+        {
+          "id": "AUD-F01",
+          "title": "Two payment batches lack a second signature",
+          "severity": "Medium",
+          "recommendation": "Require two signatories for every payment batch."
+        },
+        {
+          "id": "AUD-F02",
+          "title": "Price per kg applied correctly",
+          "severity": "Low",
+          "recommendation": "No action; keep the price sheet with the payment file."
+        },
+        {
+          "id": "AUD-F03",
+          "title": "Bank balances not reconciled for August",
+          "severity": "High",
+          "recommendation": "Reconcile bank balances monthly and file the reconciliation."
+        }
+      ]
+    },
+    {
+      "ref": "AUD-2026-009",
+      "kind": "audit",
+      "title": "Share capital register review",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Requested by manager",
+      "requester": "Aimable Nkurunziza",
+      "requesterRole": "Manager",
+      "urgency": "Normal",
+      "requestedOn": "2026-06-02",
+      "description": "Check that share contributions in the register match receipts.",
+      "stage": 6,
+      "status": "Awaiting GA",
+      "category": "Requested",
+      "scope": "Share capital register and receipts",
+      "period": "2024 – 2026",
+      "lead": "Alice Uwimana",
+      "schedule": "01 – 03 Jul 2026",
+      "conflictCheck": "All assigned members declared",
+      "findings": [
+        {
+          "id": "AUD-F01",
+          "title": "Fixed asset register not updated since 2024",
+          "severity": "Medium",
+          "recommendation": "Update the fixed asset register and reconcile with the ledger."
+        }
+      ]
+    },
+    {
+      "ref": "INS-2026-009",
+      "kind": "inspection",
+      "title": "Governance inspection",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Planned by Supervisory Committee",
+      "requester": "Jean Bosco Twizeyimana",
+      "requesterRole": "SC Chairperson",
+      "urgency": "Normal",
+      "requestedOn": "2026-11-05",
+      "description": "Routine governance inspection of minutes, work plan and registers.",
+      "stage": 3,
+      "status": "On site",
+      "category": "Governance",
+      "location": "Cooperative office",
+      "lead": "SC Vice-Chair",
+      "schedule": "03 Dec 2026",
+      "conflictCheck": "Declared – no conflict",
+      "checklist": [
+        {
+          "item": "Approved meeting minutes",
+          "evidence": "Minutes book",
+          "result": "Compliant",
+          "note": "Available"
+        },
+        {
+          "item": "Annual work plan approved",
+          "evidence": "Work plan",
+          "result": "Partially compliant",
+          "note": "Approval missing"
+        },
+        {
+          "item": "Asset register maintained",
+          "evidence": "Asset register",
+          "result": "Non-compliant",
+          "note": "Not updated"
+        },
+        {
+          "item": "Members' register up to date",
+          "evidence": "Register",
+          "result": "Compliant",
+          "note": "Checked against CMIS"
+        }
+      ]
+    },
+    {
+      "ref": "INS-2026-007",
+      "kind": "inspection",
+      "title": "Washing station safety follow-up",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Planned by Supervisory Committee",
+      "requester": "Alice Uwimana",
+      "requesterRole": "SC Vice-Chair",
+      "urgency": "Normal",
+      "requestedOn": "2026-07-14",
+      "description": "Follow-up inspection of washing station safety measures.",
+      "stage": 6,
+      "status": "Follow-up",
+      "category": "Follow-up",
+      "location": "Washing station",
+      "lead": "Alice Uwimana",
+      "schedule": "22 Aug 2026",
+      "conflictCheck": "Declared – no conflict",
+      "checklist": [
+        {
+          "item": "Fire extinguishers serviced",
+          "evidence": "Service tags",
+          "result": "Compliant",
+          "note": "Valid to 2027"
+        },
+        {
+          "item": "Protective equipment issued",
+          "evidence": "Issue log",
+          "result": "Partially compliant",
+          "note": "Gloves missing for night shift"
+        }
+      ]
+    },
+    {
+      "ref": "INS-2026-010",
+      "kind": "inspection",
+      "title": "Store hygiene concern",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Requested by staff",
+      "requester": "Fabrice Ndayisaba",
+      "requesterRole": "Cashier",
+      "urgency": "Normal",
+      "requestedOn": "2026-11-22",
+      "description": "Reported dampness in the parchment store.",
+      "stage": 0,
+      "status": "Submitted",
+      "category": "Operational"
+    },
+    {
+      "ref": "ARB-2026-004",
+      "kind": "arbitration",
+      "title": "Membership dispute",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Requested by member",
+      "requester": "Damascene Nsengiyumva",
+      "requesterRole": "Member",
+      "urgency": "Normal",
+      "requestedOn": "2026-11-18",
+      "description": "A member disputes the refusal to transfer shares to an heir.",
+      "stage": 3,
+      "status": "Hearing set",
+      "category": "Membership dispute",
+      "conflictCheck": "Declared – no conflict",
+      "dispute": {
+        "complainant": "Damascene Nsengiyumva",
+        "respondent": "Cooperative / Odette Nyirahabimana",
+        "arbitrator": "Independent panel (RCA channel)",
+        "hearing": "10 Dec 2026",
+        "progress": [
+          {
+            "step": "Registration",
+            "state": "Complete"
+          },
+          {
+            "step": "Jurisdiction check",
+            "state": "Accepted"
+          },
+          {
+            "step": "Parties notified",
+            "state": "Complete"
+          },
+          {
+            "step": "Responses / evidence",
+            "state": "Received"
+          },
+          {
+            "step": "Hearing",
+            "state": "10 Dec 2026"
+          }
+        ]
+      }
+    },
+    {
+      "ref": "ARB-2026-003",
+      "kind": "arbitration",
+      "title": "Harvest weighing dispute",
+      "cooperative": "Abahuzamugambi Coffee Cooperative",
+      "origin": "Requested by member",
+      "requester": "Innocent Hakizimana",
+      "requesterRole": "Member",
+      "urgency": "Urgent",
+      "requestedOn": "2026-09-30",
+      "description": "A member disputes the weight recorded for a cherry delivery.",
+      "stage": 4,
+      "status": "Decision issued",
+      "category": "Production dispute",
+      "conflictCheck": "SC Secretary recused (witness)",
+      "dispute": {
+        "complainant": "Innocent Hakizimana",
+        "respondent": "Cooperative",
+        "arbitrator": "Independent arbitrator (RCA channel)",
+        "hearing": "21 Oct 2026",
+        "progress": [
+          {
+            "step": "Registration",
+            "state": "Complete"
+          },
+          {
+            "step": "Jurisdiction check",
+            "state": "Accepted"
+          },
+          {
+            "step": "Parties notified",
+            "state": "Complete"
+          },
+          {
+            "step": "Hearing",
+            "state": "Held 21 Oct 2026"
+          },
+          {
+            "step": "Decision",
+            "state": "Issued 04 Nov 2026"
+          }
+        ]
+      }
+    }
+  ],
+  "reviews": [
+    {
+      "ref": "RCA-REF-2026-003",
+      "caseRef": "AUD-2026-012",
+      "finding": "AUD-F03",
+      "requestedBy": "Aimable Nkurunziza",
+      "requestedOn": "2026-11-20",
+      "reason": "The finding ignores the reconciliation filed after the audit visit.",
+      "files": 3,
+      "stage": 1
+    }
+  ],
+  "gaItems": [
+    {
+      "caseRef": "AUD-2026-009",
+      "agendaItem": "Agenda item 04",
+      "meetingDate": "2026-12-15",
+      "resolution": "GA-2026-12-04",
+      "decision": "Pending",
+      "papers": [
+        "Final audit report",
+        "Management response · 2 pages",
+        "Evidence index · 12 files"
+      ]
+    },
+    {
+      "caseRef": "INS-2026-007",
+      "agendaItem": "Agenda item 06",
+      "meetingDate": "2026-09-14",
+      "resolution": "GA-2026-09-06",
+      "decision": "Validated",
+      "papers": [
+        "Final inspection report",
+        "Management response"
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "ref": "ACT-2026-018",
+      "caseRef": "INS-2026-009",
+      "action": "Update fixed asset register",
+      "owner": "Aimable Nkurunziza",
+      "ownerRole": "Manager",
+      "due": "2026-12-10",
+      "evidence": "Upload proof",
+      "verification": "Pending",
+      "status": "Open"
+    },
+    {
+      "ref": "ACT-2026-019",
+      "caseRef": "INS-2026-009",
+      "action": "Approve annual work plan",
+      "owner": "Eric Niyonzima",
+      "ownerRole": "BOD Secretary",
+      "due": "2026-12-12",
+      "evidence": "Minutes",
+      "verification": "Pending",
+      "status": "Open"
+    },
+    {
+      "ref": "ACT-2026-020",
+      "caseRef": "AUD-2026-012",
+      "action": "Reconcile bank balances monthly",
+      "owner": "Josiane Uwamahoro",
+      "ownerRole": "Accountant",
+      "due": "2026-11-20",
+      "evidence": "Reconciliation",
+      "verification": "Checked",
+      "status": "Open"
+    },
+    {
+      "ref": "ACT-2026-021",
+      "caseRef": "INS-2026-009",
+      "action": "Conduct follow-up inspection",
+      "owner": "Alice Uwimana",
+      "ownerRole": "SC Vice-Chair",
+      "due": "2026-12-18",
+      "evidence": "Inspection note",
+      "verification": "Pending",
+      "status": "Planned"
+    },
+    {
+      "ref": "ACT-2026-017",
+      "caseRef": "AUD-2026-012",
+      "action": "Two signatories on every payment batch",
+      "owner": "Aimable Nkurunziza",
+      "ownerRole": "Manager",
+      "due": "2026-11-15",
+      "evidence": "Signed batches",
+      "verification": "Submitted",
+      "status": "Awaiting verification"
+    },
+    {
+      "ref": "ACT-2026-016",
+      "caseRef": "INS-2026-007",
+      "action": "Issue gloves to the night shift",
+      "owner": "Aimable Nkurunziza",
+      "ownerRole": "Manager",
+      "due": "2026-09-30",
+      "evidence": "Issue log",
+      "verification": "Verified",
+      "status": "Closed"
+    },
+    {
+      "ref": "ACT-2026-015",
+      "caseRef": "AUD-2026-009",
+      "action": "Reconcile share register with receipts",
+      "owner": "Josiane Uwamahoro",
+      "ownerRole": "Accountant",
+      "due": "2026-11-10",
+      "evidence": "Reconciliation",
+      "verification": "Pending",
+      "status": "Open"
+    }
+  ]
+}

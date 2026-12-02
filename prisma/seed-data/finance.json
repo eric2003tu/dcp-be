@@ -1,0 +1,254 @@
+{
+  "bankAccounts": [
+    {
+      "bank": "Bank of Kigali",
+      "number": "00040-•••••-21",
+      "purpose": "Operations",
+      "balance": 18450000,
+      "status": "Active"
+    },
+    {
+      "bank": "Umwalimu SACCO",
+      "number": "4410-•••••-07",
+      "purpose": "Share capital",
+      "balance": 9620000,
+      "status": "Active"
+    }
+  ],
+  "transactions": [
+    {
+      "reference": "TR-2026-0122",
+      "date": "2026-11-24",
+      "account": "Share capital",
+      "type": "Expense",
+      "category": "Capital returned",
+      "description": "Capital returned, member exit",
+      "party": "Odette Nyirahabimana",
+      "amount": 46200,
+      "status": "Pending validation",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0121",
+      "date": "2026-11-23",
+      "account": "Operations",
+      "type": "Income",
+      "category": "Product sales",
+      "description": "Cherry sale to washing station",
+      "party": "Cooperative washing station",
+      "amount": 2460000,
+      "status": "Returned",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0120",
+      "date": "2026-11-22",
+      "account": "Operations",
+      "type": "Expense",
+      "category": "Maintenance",
+      "description": "Drying racks repair",
+      "party": "Huye Carpentry Ltd",
+      "amount": 520000,
+      "status": "Pending validation",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0119",
+      "date": "2026-11-20",
+      "account": "Operations",
+      "type": "Income",
+      "category": "Product sales",
+      "description": "Parchment sale, lot 14",
+      "party": "Rwanda Trading Company",
+      "amount": 12300000,
+      "status": "Pending validation",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0118",
+      "date": "2026-11-18",
+      "account": "Operations",
+      "type": "Expense",
+      "category": "Payments to members",
+      "description": "Cherry payments, batch 2",
+      "party": "Members (48 farmers)",
+      "amount": 7850000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0117",
+      "date": "2026-11-12",
+      "account": "Operations",
+      "type": "Expense",
+      "category": "Utilities",
+      "description": "Washing station electricity",
+      "party": "REG (Rwanda Energy Group)",
+      "amount": 410000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0116",
+      "date": "2026-11-05",
+      "account": "Share capital",
+      "type": "Income",
+      "category": "Share capital",
+      "description": "Share installments, November",
+      "party": "Members (9)",
+      "amount": 380000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0115",
+      "date": "2026-10-30",
+      "account": "Operations",
+      "type": "Expense",
+      "category": "Salaries",
+      "description": "Staff salaries, October",
+      "party": "Cooperative staff (6)",
+      "amount": 2150000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0114",
+      "date": "2026-10-28",
+      "account": "Share capital",
+      "type": "Income",
+      "category": "Share capital",
+      "description": "Share installments, October",
+      "party": "Members (12)",
+      "amount": 360000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0113",
+      "date": "2026-10-24",
+      "account": "Operations",
+      "type": "Income",
+      "category": "Product sales",
+      "description": "Parchment sale, lot 13",
+      "party": "Rwanda Trading Company",
+      "amount": 9800000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0112",
+      "date": "2026-10-20",
+      "account": "Operations",
+      "type": "Expense",
+      "category": "Transport",
+      "description": "Fuel for pick-up truck",
+      "party": "SP Station Huye",
+      "amount": 240000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    },
+    {
+      "reference": "TR-2026-0111",
+      "date": "2026-10-15",
+      "account": "Operations",
+      "type": "Expense",
+      "category": "Loan repayment",
+      "description": "Loan installment 10 of 24",
+      "party": "Bank of Kigali",
+      "amount": 1375000,
+      "status": "Validated",
+      "recordedBy": "Aimable Nkurunziza"
+    }
+  ],
+  "profits": [
+    {
+      "period": "2026 Q3",
+      "income": 48200000,
+      "expenses": 39750000,
+      "profit": 8450000,
+      "status": "Validated"
+    },
+    {
+      "period": "2026 Q4 (to date)",
+      "income": 31600000,
+      "expenses": 24900000,
+      "profit": 6700000,
+      "status": "Pending validation"
+    }
+  ],
+  "balanceSheet": [
+    {
+      "section": "Assets",
+      "item": "Cash and bank",
+      "amount": 28070000
+    },
+    {
+      "section": "Assets",
+      "item": "Washing station and equipment",
+      "amount": 61500000
+    },
+    {
+      "section": "Assets",
+      "item": "Receivables",
+      "amount": 4300000
+    },
+    {
+      "section": "Liabilities",
+      "item": "Bank loan",
+      "amount": 22000000
+    },
+    {
+      "section": "Liabilities",
+      "item": "Payables",
+      "amount": 3150000
+    },
+    {
+      "section": "Equity",
+      "item": "Share capital",
+      "amount": 31200000
+    },
+    {
+      "section": "Equity",
+      "item": "Reserves and retained profit",
+      "amount": 37520000
+    }
+  ],
+  "ledger": [
+    {
+      "date": "2026-11-01",
+      "entry": "Opening balance",
+      "debit": 0,
+      "credit": 0,
+      "balance": 16030000
+    },
+    {
+      "date": "2026-11-05",
+      "entry": "Share installments",
+      "debit": 380000,
+      "credit": 0,
+      "balance": 16410000
+    },
+    {
+      "date": "2026-11-12",
+      "entry": "Electricity",
+      "debit": 0,
+      "credit": 410000,
+      "balance": 16000000
+    },
+    {
+      "date": "2026-11-18",
+      "entry": "Cherry payments, batch 2",
+      "debit": 0,
+      "credit": 7850000,
+      "balance": 8150000
+    },
+    {
+      "date": "2026-11-20",
+      "entry": "Parchment sale, lot 14",
+      "debit": 12300000,
+      "credit": 0,
+      "balance": 20450000
+    }
+  ]
+}
