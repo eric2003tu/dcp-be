@@ -129,7 +129,7 @@ Each feature module has its `dto/` (Zod schemas and their types), `*.service.ts`
 | Script | Purpose |
 | --- | --- |
 | `npm run start:dev` | Start with reload |
-| `npm run build` / `npm run start:prod` | Build to `dist/` / run the build |
+| `npm run build` / `npm start` | Build to `dist/` / run the build (`npm run start:prod` is the same) |
 | `npm run db:migrate` | Create and apply a migration after changing `schema.prisma` (development) |
 | `npm run db:deploy` | Apply migrations (production, CI) |
 | `npm run db:seed` / `npm run db:reset` | Seed an empty database / empty it and seed again |
@@ -139,5 +139,7 @@ Each feature module has its `dto/` (Zod schemas and their types), `*.service.ts`
 ## Production notes
 
 - Set `NODE_ENV=production`, apply migrations with `npm run db:deploy` as a release step, and keep secrets in the platform's secret store.
+- Run the build (`npm start`), never `nest start` or `start:dev` on the server: they compile the whole project, the Prisma client included, at boot, which runs a small instance out of memory. The built app needs about 130 MB.
+- **Render**: Build Command `npm install --include=dev && npm run build && npm run db:deploy` (`--include=dev` because the build tools are dev dependencies, which `NODE_ENV=production` would skip), Start Command `npm start`, Health Check Path `/health`. Set the variables above in Environment, but not `PORT`: Render sets it.
 - Rate limits (300 requests a minute per user, 10 sign-ins a minute per IP) are counted in memory: with several instances, give the throttler shared storage.
 - The pool closes idle connections after a minute, before Neon suspends an idle compute, so the API does not reuse dead connections after a quiet period. The first request after a suspension takes a few seconds.
