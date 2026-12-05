@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
 /**
+ * The deployed web app. Built in so the deployed API knows its frontend with
+ * no environment variable: it is always an allowed origin, and email links
+ * point to it unless APP_URL or FRONTEND_ORIGIN says otherwise.
+ */
+export const DEPLOYED_FRONTEND = 'https://dcp-kappa.vercel.app';
+
+/**
  * Environment variables, validated at startup: a missing or malformed value
  * stops the app at boot rather than at the first request that needs it.
  */
@@ -22,8 +29,11 @@ export const envSchema = z.object({
   SESSION_IDLE_TTL: z.string().default('3h'),
   /** A session can never last longer than this, however active. */
   SESSION_ABSOLUTE_TTL: z.string().default('12h'),
-  /** Browser origins allowed to call the API (comma-separated). */
-  FRONTEND_ORIGIN: z.string().default('http://localhost:3000'),
+  /**
+   * Browser origins allowed to call the API (comma-separated), on top of
+   * DEPLOYED_FRONTEND, which is always allowed.
+   */
+  FRONTEND_ORIGIN: z.string().default(`${DEPLOYED_FRONTEND},http://localhost:3000`),
   /** CMIS API; without it, DCS answers from the built-in sample records. */
   CMIS_API_URL: z.url().optional(),
   CMIS_API_KEY: z.string().optional(),

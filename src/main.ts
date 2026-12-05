@@ -4,7 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module.js';
-import type { Env } from './config/env.js';
+import { DEPLOYED_FRONTEND, type Env } from './config/env.js';
 import { setupSwagger } from './swagger.js';
 
 async function bootstrap() {
@@ -28,12 +28,14 @@ async function bootstrap() {
 
   app.useBodyParser('json', { limit: '1mb' });
 
+  const origins = config
+    .get('FRONTEND_ORIGIN', { infer: true })
+    .split(',')
+    .map((origin) => origin.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+
   app.enableCors({
-    origin: config
-      .get('FRONTEND_ORIGIN', { infer: true })
-      .split(',')
-      .map((origin) => origin.trim())
-      .filter(Boolean),
+    origin: [...new Set([DEPLOYED_FRONTEND, ...origins])],
     credentials: true,
     exposedHeaders: ['Content-Disposition', 'Retry-After'],
   });

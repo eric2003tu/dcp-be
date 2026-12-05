@@ -25,11 +25,11 @@ npm run start:dev           # http://localhost:4000/api, docs on http://localhos
 | `DATABASE_URL` | Neon connection string. The pooled URL (`-pooler` host) works for the app and for migrations. |
 | `JWT_SECRET` | At least 32 bytes: `openssl rand -base64 48`. |
 | `PORT` | 4000 (the frontend uses 3000). |
-| `FRONTEND_ORIGIN` | Browser origins allowed to call the API, comma-separated. |
+| `FRONTEND_ORIGIN` | Optional. Browser origins allowed to call the API, comma-separated (default `https://dcp-kappa.vercel.app,http://localhost:3000`). The deployed frontend, `https://dcp-kappa.vercel.app`, is always allowed. |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS`, `MAIL_FROM` | SMTP for notification emails. Gmail: `smtp.gmail.com`, 587, an app password. Without `MAIL_HOST`, emails are only logged. |
 | `CONTACT_EMAIL` | Reply-to address, shown in the email footer. |
 | `MAIL_REDIRECT_TO` | Optional, for development: every email goes to this address instead, with the intended recipient in the subject. |
-| `APP_URL` | The web app's address for links in emails (defaults to the first `FRONTEND_ORIGIN`). |
+| `APP_URL` | Optional. The web app's address for links in emails (defaults to the first `FRONTEND_ORIGIN`, so the deployed frontend when it is not set). |
 | `CMIS_API_URL`, `CMIS_API_KEY` | CMIS registry. Without them, sample CMIS records answer. |
 | `NIDA_API_URL`, `NIDA_API_KEY` | National ID checks. Without them, members are registered as "Pending NIDA". |
 
