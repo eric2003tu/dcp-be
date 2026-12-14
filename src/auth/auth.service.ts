@@ -5,6 +5,10 @@ import { AccessService } from '../access/access.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { Notifier } from '../notifications/notifier.service.js';
+import { CodesService } from '../security/codes.service.js';
+import { SecuritySettingsService } from '../security/security-settings.service.js';
+import type { SignInCodeDto } from '../security/dto/security.dto.js';
+import type { Account } from '../generated/prisma/client.js';
 import { toAuthUser } from './auth-user.js';
 import type { ForgotPasswordDto, SignInDto } from './dto/auth.dto.js';
 
@@ -21,12 +25,17 @@ export class AuthService {
     private readonly audit: AuditService,
     private readonly accounts: AccountsService,
     private readonly notifier: Notifier,
+    private readonly codes: CodesService,
+    private readonly security: SecuritySettingsService,
   ) {}
 
   /**
    * Signs in with a username or email. An unknown login takes as long as a
    * wrong password (the hasher checks a dummy hash), and both get the same
    * answer, so the response never tells which accounts exist.
+   *
+   * For the roles the System Administrator chose, a right password is only
+   * the first step: a 6-digit code is emailed, and `verifyCode` finishes.
    */
   async signIn({ login, password }: SignInDto) {
     const wanted = login.trim().toLowerCase();
@@ -43,40 +52,65 @@ export class AuthService {
       });
       throw new UnauthorizedException(WRONG);
     }
+    const role = await this.admit(found);
+    if (this.hasher.needsRehash(found.passwordHash)) {
+      await this.db.account.update({
+        where: { id: found.id },
+        data: { passwordHash: await this.hasher.hash(password) },
+      });
+    }
+
+    if (await this.security.signInCodeFor(found.role)) {
+      const sent = await this.codes.send(
+        { id: found.id, name: found.name, email: found.email, cooperativeId: found.cooperativeId, roleShortName: role.shortName },
+        'sign-in',
+      );
+      return { mfaRequired: true as const, challenge: sent.challenge, channel: 'email' as const, sentTo: sent.sentTo, expiresAt: sent.expiresAt };
+    }
+    return this.finish(found, role.shortName, 'password');
+  }
+
+  /** Second sign-in step: the emailed code. Account and role are checked again. */
+  async verifyCode({ challenge, code }: SignInCodeDto) {
+    const accountId = await this.codes.verify(challenge, code, 'sign-in');
+    const found = await this.db.account.findUnique({ where: { id: accountId } });
+    if (!found) throw new UnauthorizedException(WRONG);
+    const role = await this.admit(found);
+    return this.finish(found, role.shortName, 'password+email-code');
+  }
+
+  /** The account and its role must be active, at each step. Returns the role. */
+  private async admit(found: { status: string; statusReason: string; role: string }) {
     if (found.status !== 'Active') {
       throw new UnauthorizedException(
         `This account is deactivated${found.statusReason ? `: ${found.statusReason}` : ''}. Contact the person who gave you access.`,
       );
     }
     await this.access.ensureFresh();
-    const role = this.access.role(found.role as never);
-    if (!role) throw new UnauthorizedException(WRONG);
+    if (!this.access.hasRole(found.role)) throw new UnauthorizedException(WRONG);
+    const role = this.access.role(found.role);
     if (role.active === false) {
       throw new UnauthorizedException(
         `The role ${role.name} is deactivated${role.inactiveReason ? `: ${role.inactiveReason}` : ''}. Contact the System Administrator.`,
       );
     }
+    return role;
+  }
 
+  private async finish(found: Account, roleShortName: string, method: 'password' | 'password+email-code') {
     const lastLoginAt = new Date();
-    await this.db.account.update({
-      where: { id: found.id },
-      data: {
-        lastLoginAt,
-        ...(this.hasher.needsRehash(found.passwordHash)
-          ? { passwordHash: await this.hasher.hash(password) }
-          : {}),
-      },
-    });
+    await this.db.account.update({ where: { id: found.id }, data: { lastLoginAt } });
     await this.audit.record({
       actor: found.name,
       actorId: found.id,
-      role: role.shortName,
+      role: roleShortName,
       action: 'Signed in',
       module: MODULE,
       recordId: found.id,
       cooperativeId: found.cooperativeId,
+      ...(method === 'password' ? {} : { detail: 'With the password and an emailed code' }),
     });
-    const tokens = await this.tokens.issue(found.id, { method: 'password' });
+    const tokens = await this.tokens.issue(found.id, { method });
     const session = await this.accounts.session(toAuthUser({ ...found, lastLoginAt }));
     return { ...tokens, session };
   }

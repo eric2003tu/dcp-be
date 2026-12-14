@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isoDay } from '../../common/schemas.js';
+import { fileRefSchema, filesInput, isoDay } from '../../common/schemas.js';
 
 export const CASE_KINDS = ['audit', 'inspection', 'arbitration'] as const;
 export type CaseKind = (typeof CASE_KINDS)[number];
@@ -163,7 +163,10 @@ export const RequestReviewDto = z
     caseRef: z.string().trim().min(1),
     finding: z.string().trim().min(1, 'Choose the finding.'),
     reason: z.string().trim().min(20, 'Explain why you disagree (20 characters or more).').max(10_000),
+    /** Number of documents, kept for older clients; the documents themselves are in `documents`. */
     files: z.number().int().min(0).max(100).default(0),
+    /** Supporting documents: ids uploaded first with POST /files. */
+    documents: filesInput,
   })
   .meta({ id: 'RequestExternalReview' });
 export type RequestReviewDto = z.infer<typeof RequestReviewDto>;
@@ -172,6 +175,8 @@ export const AdvanceReviewDto = z
   .object({
     officer: z.string().trim().max(200).default(''),
     reportSummary: z.string().trim().max(20_000).default(''),
+    /** Documents of the RCA report (when issuing it): ids uploaded first with POST /files. */
+    reportFiles: filesInput,
   })
   .meta({ id: 'AdvanceExternalReview' });
 export type AdvanceReviewDto = z.infer<typeof AdvanceReviewDto>;
@@ -283,6 +288,10 @@ export const ExternalReviewDto = z
     stageName: z.string(),
     officer: z.string().optional(),
     reportSummary: z.string().optional(),
+    /** Supporting documents the requester attached. */
+    documents: z.array(fileRefSchema),
+    /** Documents of the RCA report. */
+    reportFiles: z.array(fileRefSchema),
   })
   .meta({ id: 'ExternalReview' });
 

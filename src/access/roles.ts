@@ -1,7 +1,8 @@
 /**
- * The 18 user roles of the Digital Cooperative System, in the column order of the
- * DCS user matrix. The order matters: `permissions.ts` encodes each matrix row as
- * 18 codes that follow this list.
+ * The 18 user roles of the published DCS user matrix, in its column order. The
+ * order matters: `permissions.ts` encodes each matrix row as 18 codes that
+ * follow this list. The System Administrator can create more roles in DCS
+ * (`CustomRoleId`); `AccessService` lists every role as it applies now.
  */
 export const ROLE_IDS = [
   "member",
@@ -24,18 +25,35 @@ export const ROLE_IDS = [
   "logistics",
 ] as const;
 
-export type RoleId = (typeof ROLE_IDS)[number];
+/** A role of the published matrix. */
+export type BuiltInRoleId = (typeof ROLE_IDS)[number];
 
-export type RoleGroup =
-  | "Members"
-  | "Board of Directors"
-  | "Supervisory Committee"
-  | "Cooperative staff"
-  | "Oversight"
-  | "Administration";
+/** Created roles have ids of this form, so they never collide with the published ones. */
+export const CUSTOM_ROLE_PREFIX = "custom-";
+
+/** A role the System Administrator created in DCS. */
+export type CustomRoleId = `${typeof CUSTOM_ROLE_PREFIX}${string}`;
+
+export type RoleId = BuiltInRoleId | CustomRoleId;
+
+/** A role id as the API accepts it (lowercase words joined by hyphens); whether it exists is checked against the roles as they apply now. */
+export const ROLE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+export const ROLE_GROUPS = [
+  "Members",
+  "Board of Directors",
+  "Supervisory Committee",
+  "Cooperative staff",
+  "Oversight",
+  "Administration",
+] as const;
+
+export type RoleGroup = (typeof ROLE_GROUPS)[number];
 
 /** Where the role's data comes from: one cooperative, or many cooperatives in an area. */
-export type RoleScope = "cooperative" | "sector" | "district" | "national";
+export const ROLE_SCOPES = ["cooperative", "sector", "district", "national"] as const;
+
+export type RoleScope = (typeof ROLE_SCOPES)[number];
 
 export type Role = {
   id: RoleId;
@@ -49,9 +67,11 @@ export type Role = {
   active?: boolean;
   /** Why the role is deactivated; shown to its users at sign-in. */
   inactiveReason?: string;
+  /** Created by the System Administrator in DCS, not part of the published matrix. */
+  custom?: boolean;
 };
 
-export const roles: Record<RoleId, Role> = {
+export const roles: Record<BuiltInRoleId, Role> = {
   member: {
     id: "member",
     name: "Ordinary Member",
@@ -180,14 +200,7 @@ export const roles: Record<RoleId, Role> = {
   },
 };
 
-export const ROLE_GROUP_ORDER: RoleGroup[] = [
-  "Members",
-  "Board of Directors",
-  "Supervisory Committee",
-  "Cooperative staff",
-  "Oversight",
-  "Administration",
-];
+export const ROLE_GROUP_ORDER: RoleGroup[] = [...ROLE_GROUPS];
 
 export const SCOPE_LABEL: Record<RoleScope, string> = {
   cooperative: "Own cooperative",
@@ -196,8 +209,14 @@ export const SCOPE_LABEL: Record<RoleScope, string> = {
   national: "All cooperatives nationwide",
 };
 
-export function isRoleId(value: unknown): value is RoleId {
+/** A role of the published matrix (not one created in DCS). */
+export function isBuiltInRole(value: unknown): value is BuiltInRoleId {
   return typeof value === "string" && (ROLE_IDS as readonly string[]).includes(value);
+}
+
+/** Has the form of a created role's id; whether it exists is for `AccessService.hasRole`. */
+export function isCustomRoleId(value: unknown): value is CustomRoleId {
+  return typeof value === "string" && value.startsWith(CUSTOM_ROLE_PREFIX) && ROLE_ID_PATTERN.test(value);
 }
 
 /** The System Administrator role keeps the system manageable: it cannot be deactivated. */
@@ -206,7 +225,7 @@ export const LOCKED_ROLES = new Set<RoleId>(["system-admin"]);
 /** Roles that work for one cooperative (they have a cooperativeId). */
 export const COOPERATIVE_ROLES = ROLE_IDS.filter((id) => roles[id].scope === "cooperative");
 
-export const STAFF_ROLES: RoleId[] = [
+export const STAFF_ROLES: BuiltInRoleId[] = [
   "manager",
   "accountant",
   "cashier",

@@ -1,7 +1,7 @@
 import { AccessService } from './access.service.js';
 import type { PrismaService } from '../database/prisma.service.js';
 
-type Rows = { roles?: unknown[]; changes?: unknown[]; custom?: unknown[] };
+type Rows = { roles?: unknown[]; changes?: unknown[]; custom?: unknown[]; customRoles?: unknown[] };
 
 /** An AccessService over a fake database holding the given administrator changes. */
 async function accessWith(rows: Rows = {}) {
@@ -9,11 +9,30 @@ async function accessWith(rows: Rows = {}) {
     roleSetting: { findMany: vi.fn().mockResolvedValue(rows.roles ?? []) },
     privilegeChange: { findMany: vi.fn().mockResolvedValue(rows.changes ?? []) },
     customPrivilege: { findMany: vi.fn().mockResolvedValue(rows.custom ?? []) },
+    customRole: { findMany: vi.fn().mockResolvedValue(rows.customRoles ?? []) },
   } as unknown as PrismaService;
   const access = new AccessService(db);
   await access.reload();
   return access;
 }
+
+const qualityOfficer = {
+  id: 'custom-quality-officer',
+  name: 'Coffee Quality Officer',
+  shortName: 'Quality Officer',
+  group: 'Cooperative staff',
+  scope: 'cooperative',
+};
+
+const roleSetting = (roleId: string, data: Record<string, unknown>) => ({
+  roleId,
+  name: null,
+  shortName: null,
+  description: null,
+  active: true,
+  inactiveReason: null,
+  ...data,
+});
 
 const change = (key: string, data: Record<string, unknown>) => ({
   key,
@@ -81,6 +100,48 @@ describe('AccessService', () => {
     expect(access.grantableRoles('bod-chairperson')).not.toContain('dco');
     expect(access.grantableRoles('member')).toEqual([]);
     expect(access.grantableRoles('system-admin')).toHaveLength(18);
+  });
+
+  it('adds the roles created in DCS after the published ones, with their stored privileges', async () => {
+    const access = await accessWith({
+      customRoles: [qualityOfficer],
+      changes: [change('production.harvest.validate', { access: { manager: 'all', 'custom-quality-officer': 'yes' } })],
+    });
+    expect(access.roleIds()).toHaveLength(19);
+    expect(access.roleIds().at(-1)).toBe('custom-quality-officer');
+    expect(access.hasRole('custom-quality-officer')).toBe(true);
+    expect(access.isCustomRole('custom-quality-officer')).toBe(true);
+    expect(access.isCustomRole('manager')).toBe(false);
+    expect(access.role('custom-quality-officer')).toMatchObject({ scope: 'cooperative', active: true, custom: true });
+    expect(access.accessFor('custom-quality-officer', 'production.harvest.validate')).toBe('yes');
+    expect(access.granted('custom-quality-officer').map((item) => item.key)).toEqual(['production.harvest.validate']);
+    expect(access.grantableRoles('system-admin')).toContain('custom-quality-officer');
+    expect(access.grantableRoles('bod-chairperson')).not.toContain('custom-quality-officer');
+  });
+
+  it('ignores stored privileges of a role that does not exist', async () => {
+    const access = await accessWith({
+      changes: [change('production.harvest.validate', { access: { manager: 'all', 'custom-gone': 'yes' } })],
+    });
+    expect(access.hasRole('custom-gone')).toBe(false);
+    expect(access.privilegeRow('production.harvest.validate')?.assigned).toEqual({ manager: 'all' });
+  });
+
+  it('compares a created role with its name as created, and does not count its description as a change', async () => {
+    const described = await accessWith({
+      customRoles: [qualityOfficer],
+      roles: [roleSetting('custom-quality-officer', { description: 'Grades cherries.' })],
+    });
+    expect(described.role('custom-quality-officer').description).toBe('Grades cherries.');
+    expect(described.roleChanged('custom-quality-officer')).toBe(false);
+    expect(described.publishedRole('custom-quality-officer').name).toBe('Coffee Quality Officer');
+
+    const renamed = await accessWith({
+      customRoles: [qualityOfficer],
+      roles: [roleSetting('custom-quality-officer', { name: 'Quality and Grading Officer' })],
+    });
+    expect(renamed.role('custom-quality-officer').name).toBe('Quality and Grading Officer');
+    expect(renamed.roleChanged('custom-quality-officer')).toBe(true);
   });
 
   it('lets the board manage accounts of its own cooperative only, and nobody their own account', async () => {

@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { ROLE_IDS } from '../../access/roles.js';
 import { AccountDto } from '../../auth/dto/auth.dto.js';
+import { roleIdSchema } from '../../common/schemas.js';
 
 const PHONE = /^\+?[0-9 ]{9,15}$/;
 
@@ -14,7 +14,7 @@ export const GrantAccessDto = z
       .trim()
       .refine((value) => !value || PHONE.test(value), 'Enter a valid phone number, e.g. +250 788 123 456.')
       .default(''),
-    role: z.enum(ROLE_IDS, 'Choose a role.'),
+    role: roleIdSchema,
     /** For cooperative roles opened by RCA or the System Administrator. The Board always uses its own cooperative. */
     cooperativeId: z.string().trim().max(120).default(''),
     /** For DCO and BDE: the district or sector they cover. */
@@ -69,7 +69,7 @@ export const GrantableRolesDto = z
     groups: z.array(
       z.object({
         title: z.string(),
-        roles: z.array(z.object({ id: z.enum(ROLE_IDS), name: z.string(), shortName: z.string(), scope: z.string() })),
+        roles: z.array(z.object({ id: roleIdSchema, name: z.string(), shortName: z.string(), scope: z.string() })),
       }),
     ),
     /** Whether the actor chooses the cooperative of new cooperative accounts. */

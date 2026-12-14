@@ -4,6 +4,8 @@ import { lockRow, type Tx } from '../database/tx.js';
 import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { FilesService } from '../files/files.service.js';
+import { AccessService } from '../access/access.service.js';
+import { Notifier } from '../notifications/notifier.service.js';
 import { RuleException } from '../common/rule.exception.js';
 import { actsOn, capacity, scopeWhere, type Actor } from '../common/actor.js';
 import { created, meta, touched } from '../common/meta.js';
@@ -19,7 +21,7 @@ type MinutesRow = Minutes & { actionItems: MinutesActionItem[] };
  * Board-only minutes are seen by the Board, the Supervisory Committee (which
  * reviews them) and oversight roles; never by ordinary members or staff.
  */
-const minutesVisibleTo = (audience: string, group: string) =>
+export const minutesVisibleTo = (audience: string, group: string) =>
   audience !== 'Board of Directors' ||
   ['Board of Directors', 'Supervisory Committee', 'Oversight', 'Administration'].includes(group);
 
@@ -30,6 +32,8 @@ export class MinutesService {
     private readonly actors: ActorService,
     private readonly audit: AuditService,
     private readonly files: FilesService,
+    private readonly access: AccessService,
+    private readonly notifier: Notifier,
   ) {}
 
   toDto(row: MinutesRow): MinutesDto {
@@ -168,7 +172,7 @@ export class MinutesService {
     if (input.decision === 'return' && input.reason.length < 5) {
       throw new RuleException('Say what must be corrected.', { reason: 'Required (5 characters or more).' });
     }
-    return this.db.$transaction(async (tx) => {
+    const result = await this.db.$transaction(async (tx) => {
       const item = await this.find(tx, actor, id);
       if (item.status !== 'Pending validation') {
         throw new RuleException('Only minutes waiting for validation can be validated or returned.');
@@ -200,6 +204,30 @@ export class MinutesService {
         minutes: this.toDto(row),
       };
     });
+    if (input.decision === 'validate') this.announcePublished(result.minutes);
+    return result;
+  }
+
+  /**
+   * Emails the meeting's invitees who have an account that the minutes are
+   * published (spec FR-10); Board-only minutes go to the Board and the
+   * Supervisory Committee only. Sent after saving; never fails the request.
+   */
+  private announcePublished(minutes: MinutesDto) {
+    const boardOnly = minutes.audience === 'Board of Directors';
+    const roles = boardOnly
+      ? this.access.roleIds().filter((role) => ['Board of Directors', 'Supervisory Committee'].includes(this.access.role(role).group))
+      : undefined;
+    void this.db.meetingInvitee
+      .findMany({ where: { meetingId: minutes.meetingId }, select: { name: true } })
+      .then((invitees) =>
+        this.notifier.minutesPublished(
+          minutes.cooperativeId,
+          invitees.map((invitee) => invitee.name),
+          { meetingId: minutes.meetingId, meetingTitle: minutes.meetingTitle, resolutions: minutes.resolutions.length, ...(roles ? { roles } : {}) },
+        ),
+      )
+      .catch(() => undefined);
   }
 
   async setActionItemDone(id: string, itemId: string, done: boolean) {

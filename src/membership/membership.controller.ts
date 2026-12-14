@@ -56,7 +56,7 @@ export class MembershipController {
   @Permission('membership.card.issue', 'membership.certificate.issue', 'membership.recognition.issue')
   @ApiOperation({
     summary: 'Issue a membership card, a shareholder certificate or a recognition',
-    description: 'Cards go to active members; shareholder certificates only once the share capital is fully paid.',
+    description: 'Cards and shareholder certificates only once the member\'s share capital is fully paid (409 with the amount left); cards to active members.',
   })
   @ApiResult(z.object({ message: z.string(), document: MemberDocumentDto }), { status: 201 })
   issue(@Body({ schema: IssueDocumentDto }) body: IssueDocumentDto) {

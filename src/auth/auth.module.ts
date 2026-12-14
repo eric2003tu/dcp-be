@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AccountsModule } from '../accounts/accounts.module.js';
+import { SecurityModule } from '../security/security.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuth } from './jwt-auth.provider.js';
@@ -11,7 +12,7 @@ import { PrismaRefreshTokenStore } from './refresh-token.store.js';
  * AppModule; the bearer provider and the token store register themselves here.
  */
 @Module({
-  imports: [AccountsModule],
+  imports: [AccountsModule, SecurityModule],
   controllers: [AuthController],
   providers: [AuthService, JwtAuth, PrismaRefreshTokenStore],
 })

@@ -8,12 +8,23 @@ import { auditEventSchema } from '../common/schemas.js';
 import { toCsv } from '../common/csv.js';
 import { AuditService } from './audit.service.js';
 import { SystemLogsService } from './system-logs.service.js';
+import { electionEventVisible, isElectionEvent } from '../governance/election-rules.js';
 import {
   HistoryQueryDto,
   LogExportQueryDto,
   LogPageDto,
   LogQueryDto,
 } from './dto/system-logs.dto.js';
+
+/** Roles that prepare, plan or review elections see every step of their history. */
+const ELECTION_PREPARERS = [
+  'governance.candidates.view',
+  'governance.candidates.prepare',
+  'governance.candidates.review',
+  'governance.candidates.submit',
+  'governance.election.plan',
+  'governance.election.update',
+];
 
 @ApiTags('System logs')
 @ApiErrors()
@@ -65,6 +76,14 @@ export class SystemLogsController {
       .map((id) => id.trim())
       .filter(Boolean)
       .slice(0, 200);
-    return this.audit.historyFor(ids, actor.scope);
+    // Elections: members never see who voted or confirmed participation, nor
+    // the preparation steps and notes (only the turnout and public steps).
+    const can = (key: string) => this.actors.can(key);
+    const [seesVoters, ...preparing] = await Promise.all([
+      can('system-logs.view'),
+      ...ELECTION_PREPARERS.map(can),
+    ]);
+    const viewer = { id: actor.id, seesVoters, prepares: preparing.some(Boolean) };
+    return this.audit.historyFor(ids, actor.scope, (row) => !isElectionEvent(row) || electionEventVisible(row, viewer));
   }
 }

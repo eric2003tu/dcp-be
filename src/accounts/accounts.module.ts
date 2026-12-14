@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
+import { SecurityModule } from '../security/security.module.js';
 import { AccountsService } from './accounts.service.js';
 
-@Module({ providers: [AccountsService], exports: [AccountsService] })
+@Module({ imports: [SecurityModule], providers: [AccountsService], exports: [AccountsService] })
 export class AccountsModule {}

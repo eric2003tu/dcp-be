@@ -25,6 +25,12 @@ const PERMISSION: Record<MemberDocumentKind, string> = {
 };
 const PREFIX: Record<MemberDocumentKind, string> = { card: 'CARD', share: 'CERT', recognition: 'REC' };
 
+/** Why a card or certificate waits: what is left to pay on the shares. */
+const notPaid = (member: string, standing: Pick<MemberStandingDto, 'shares' | 'due' | 'paid'>, document: string) =>
+  standing.shares === 0
+    ? `${member} holds no shares yet. ${document} is issued once shares are bought and fully paid.`
+    : `${member} has ${rwf(Math.max(0, round2(standing.due - standing.paid)))} left to pay (${rwf(standing.paid)} of ${rwf(standing.due)} verified). ${document} is issued once the share capital is fully paid.`;
+
 /** Membership cards, shareholder certificates and recognition certificates, issued by the BOD Chairperson or Secretary. */
 @Injectable()
 export class MemberDocumentsService {
@@ -92,7 +98,8 @@ export class MemberDocumentsService {
     return members.map((member) => {
       const due = round2(member.shares * shareValue);
       const total = num(paid.find((row) => row.member === member.name)?._sum.amount);
-      return { name: member.name, number: member.id, status: member.status, shares: member.shares, due, paid: total, fullyPaid: total >= due };
+      // Fully paid: shares bought and every franc of them verified.
+      return { name: member.name, number: member.id, status: member.status, shares: member.shares, due, paid: total, fullyPaid: member.shares > 0 && total >= due };
     });
   }
 
@@ -122,15 +129,13 @@ export class MemberDocumentsService {
           if (standing.status !== 'Active') {
             throw new RuleException(`${input.member} is not an active member, so no card can be issued.`);
           }
+          // Member features plan, M6: no membership ID card before the shares are fully paid.
+          if (!standing.fullyPaid) throw RuleException.conflict(notPaid(input.member, standing, 'The membership card'));
           await replace('card');
           extra = { validUntil: toDay(`${Number(now.slice(0, 4)) + 2}-12-31`) };
           break;
         case 'share':
-          if (!standing.fullyPaid) {
-            throw new RuleException(
-              `${input.member} has paid ${rwf(standing.paid)} of ${rwf(standing.due)}. The certificate is issued once the share capital is fully paid.`,
-            );
-          }
+          if (!standing.fullyPaid) throw RuleException.conflict(notPaid(input.member, standing, 'The shareholder certificate'));
           if (owned.some((doc) => doc.kind === 'share' && doc.shares === standing.shares)) {
             throw RuleException.conflict(`${input.member} already has a certificate for ${standing.shares} shares.`);
           }

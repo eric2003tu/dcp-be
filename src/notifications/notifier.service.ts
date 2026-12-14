@@ -31,6 +31,8 @@ export class Notifier {
   private readonly appUrl: string;
   private readonly contact?: string;
   private readonly redirect?: string;
+  /** False when MAIL_HOST is not set: emails are only logged, nobody receives them. */
+  private readonly delivers: boolean;
 
   constructor(
     private readonly mailer: Mailer,
@@ -40,6 +42,44 @@ export class Notifier {
     this.appUrl = (config.get('APP_URL', { infer: true }) ?? config.get('FRONTEND_ORIGIN', { infer: true }).split(',')[0]!.trim()).replace(/\/$/, '');
     this.contact = config.get('CONTACT_EMAIL', { infer: true }) || undefined;
     this.redirect = config.get('MAIL_REDIRECT_TO', { infer: true }) || undefined;
+    this.delivers = Boolean(config.get('MAIL_HOST', { infer: true }));
+  }
+
+  // ── One-time codes ───────────────────────────────────────────────────
+
+  /**
+   * Why an address cannot receive a one-time code, or `null` when it can:
+   * without a mail server emails are only logged, and demonstration
+   * addresses are never emailed (unless MAIL_REDIRECT_TO catches them).
+   */
+  undeliverable(email: string): string | null {
+    if (!this.delivers) return 'DCS has no mail server set up (MAIL_HOST), so emails are not sent.';
+    if (!this.redirect && isDemoAddress(email)) return `${email} is a demonstration address, which is never emailed.`;
+    return null;
+  }
+
+  /**
+   * Emails a one-time code and waits for the mail server: unlike the other
+   * notifications, the person is waiting for it, so a failure is reported.
+   */
+  async code(to: Recipient, input: { purpose: 'sign-in' | 'step-up'; code: string; minutes: number; action?: string }) {
+    const message = this.compose({
+      to,
+      subject: input.purpose === 'sign-in' ? `${input.code} is your DCS sign-in code` : `${input.code} is your DCS approval code`,
+      lines: [
+        input.purpose === 'sign-in'
+          ? 'Use this code to finish signing in to the Digital Cooperative System:'
+          : `Use this code to confirm "${input.action ?? 'your decision'}" in the Digital Cooperative System:`,
+        input.code,
+        `It works once, for ${input.minutes} minutes. Never share it: DCS staff will never ask you for it.`,
+        input.purpose === 'sign-in'
+          ? 'If you did not just sign in, someone knows your password: change it at once.'
+          : 'If you did not ask for it, change your password at once.',
+      ],
+    });
+    if (!message) throw new Error(this.undeliverable(to.email) ?? 'This address cannot be emailed.');
+    await this.mailer.send(message);
+    this.logger.log(`Emailed a ${input.purpose} code to ${to.name}`);
   }
 
   // ── Accounts ─────────────────────────────────────────────────────────
@@ -111,7 +151,17 @@ export class Notifier {
   async meeting(
     cooperativeId: string,
     names: string[],
-    input: { change: 'invited' | 'postponed' | 'resumed' | 'cancelled' | 'updated'; title: string; type: string; date: string; time: string; venue: string; reason?: string },
+    input: {
+      change: 'invited' | 'postponed' | 'resumed' | 'cancelled' | 'updated';
+      title: string;
+      type: string;
+      date: string;
+      time: string;
+      venue: string;
+      reason?: string;
+      /** Each invitee's own secure link (`/meetings/invite/<token>`), by name. */
+      links?: Record<string, string>;
+    },
   ) {
     const recipients = await this.accountsByName(cooperativeId, names);
     const when = `${input.date} at ${input.time}, ${input.venue}`;
@@ -137,10 +187,30 @@ export class Notifier {
           first,
           ...(input.reason ? [`Reason: ${input.reason}`] : []),
           ...(input.change === 'invited' || input.change === 'resumed' || input.change === 'updated'
-            ? ['Please confirm or decline in DCS (a reason is needed to decline).']
+            ? ['Please confirm or decline in DCS before the meeting starts (a reason is needed to decline).']
             : []),
         ],
-        action: { label: 'Open the meeting', path: '/governance/meetings' },
+        // The personal link opens this meeting after sign-in; it holds no meeting id.
+        action: { label: 'Open the meeting', path: input.links?.[to.name] ?? '/governance/meetings' },
+      });
+    }
+  }
+
+  /** Tells the invitees with an account that the minutes are published (Board-only minutes: `roles` limits who). */
+  async minutesPublished(
+    cooperativeId: string,
+    names: string[],
+    input: { meetingId: string; meetingTitle: string; resolutions: number; roles?: string[] },
+  ) {
+    for (const to of await this.accountsByName(cooperativeId, names, input.roles)) {
+      this.queue({
+        to,
+        subject: `Minutes published: ${input.meetingTitle}`,
+        lines: [
+          `The minutes of "${input.meetingTitle}" are validated and published, with ${input.resolutions} resolution${input.resolutions === 1 ? '' : 's'}.`,
+          'Read them, the resolutions and the follow-up actions in DCS.',
+        ],
+        action: { label: 'Read the minutes', path: `/governance/meetings/${encodeURIComponent(input.meetingId)}/minutes` },
       });
     }
   }
@@ -159,6 +229,68 @@ export class Notifier {
     }
   }
 
+  /** A member was proposed as a candidate: they accept or refuse in DCS. */
+  async nominated(cooperativeId: string, name: string, input: { title: string; position: string; by: string }) {
+    const [to] = await this.accountsByName(cooperativeId, [name]);
+    if (!to) return;
+    this.queue({
+      to,
+      subject: `You were proposed as ${input.position}: ${input.title}`,
+      lines: [
+        `${input.by} proposed you as a candidate for ${input.position} in "${input.title}".`,
+        'Nothing is decided yet: confirm in DCS that you accept to stand and meet the criteria, or refuse.',
+      ],
+      action: { label: 'Answer in DCS', path: '/governance/elections' },
+    });
+  }
+
+  /** The answer to a candidate proposal: the nominee's (consented, refused) or the BOD Secretary's (accepted, declined). */
+  async proposalAnswered(
+    cooperativeId: string,
+    name: string,
+    input: { title: string; position: string; candidate: string; outcome: 'consented' | 'refused' | 'accepted' | 'declined'; reason: string },
+  ) {
+    const [to] = await this.accountsByName(cooperativeId, [name]);
+    if (!to) return;
+    const who = to.name === input.candidate ? 'You' : input.candidate;
+    const first = {
+      consented: `${input.candidate} accepted to stand for ${input.position} in "${input.title}". The BOD Secretary answers the proposal next.`,
+      refused: `${input.candidate} refused to stand for ${input.position} in "${input.title}".`,
+      accepted: `${who} ${who === 'You' ? 'are' : 'is'} on the candidate list for ${input.position} in "${input.title}". The Board and RCA review the list before it is published.`,
+      declined: `The BOD Secretary declined the proposal of ${input.candidate} for ${input.position} in "${input.title}".`,
+    }[input.outcome];
+    this.queue({
+      to,
+      subject: `Candidate proposal ${input.outcome}: ${input.title}`,
+      lines: [first, ...(input.reason && input.outcome !== 'accepted' ? [`Reason: ${input.reason}`] : [])],
+      action: { label: 'Open the election', path: '/governance/elections' },
+    });
+  }
+
+  /** Each candidate learns whether they were elected, once the results are published. */
+  async electionResults(
+    cooperativeId: string,
+    candidates: { name: string; position: string; elected: boolean; votes: number; total: number }[],
+    input: { title: string },
+  ) {
+    const accounts = await this.accountsByName(cooperativeId, [...new Set(candidates.map((entry) => entry.name))]);
+    for (const to of accounts) {
+      for (const entry of candidates.filter((item) => item.name === to.name)) {
+        this.queue({
+          to,
+          subject: `${entry.elected ? 'Elected' : 'Not elected'}: ${entry.position}, ${input.title}`,
+          lines: [
+            entry.elected
+              ? `You were elected ${entry.position} in "${input.title}" with ${entry.votes} of ${entry.total} votes.`
+              : `You were not elected ${entry.position} in "${input.title}" (${entry.votes} of ${entry.total} votes).`,
+            'The results are published in DCS.',
+          ],
+          action: { label: 'See the results', path: '/governance/elections' },
+        });
+      }
+    }
+  }
+
   async payment(cooperativeId: string, name: string, input: { reference: string; amount: string; verified: boolean; reason: string }) {
     const [to] = await this.accountsByName(cooperativeId, [name]);
     if (!to) return;
@@ -169,6 +301,94 @@ export class Notifier {
         ? [`The Board confirmed your payment ${input.reference} of ${input.amount}. It now counts towards your share capital.`]
         : [`The Board rejected your payment ${input.reference} of ${input.amount}.`, `Reason: ${input.reason}`],
       action: { label: 'See my shares', path: '/membership/me' },
+    });
+  }
+
+  /** The Board approved (with the refund date and time) or rejected a return of shares, or paid it. */
+  async payout(
+    cooperativeId: string,
+    name: string,
+    input: { reference: string; total: string; change: 'approved' | 'rejected' | 'paid'; reason: string; refundAt: string },
+  ) {
+    const [to] = await this.accountsByName(cooperativeId, [name]);
+    if (!to) return;
+    const lines = {
+      approved: [
+        `The Board approved the return of your shares ${input.reference}: ${input.total} (share capital plus your profit share).`,
+        `Collect the refund on ${input.refundAt}.`,
+        ...(input.reason ? [`Note: ${input.reason}`] : []),
+      ],
+      rejected: [`The Board did not approve the return of your shares ${input.reference}.`, `Reason: ${input.reason}`],
+      paid: [`The return of your shares ${input.reference} (${input.total}) is recorded as paid.`],
+    }[input.change];
+    this.queue({
+      to,
+      subject: {
+        approved: `Return of shares ${input.reference} approved`,
+        rejected: `Return of shares ${input.reference} not approved`,
+        paid: `Return of shares ${input.reference} paid`,
+      }[input.change],
+      lines,
+      action: { label: 'See my shares', path: '/membership/shares' },
+    });
+  }
+
+  /** Share installments are overdue: a warning, then a reminder before the member is deactivated. */
+  async sharesOverdue(
+    cooperativeId: string,
+    name: string,
+    input: { amount: string; since: string; deactivationOn: string; reminder: boolean },
+  ) {
+    const [to] = await this.accountsByName(cooperativeId, [name]);
+    if (!to) return;
+    this.queue({
+      to,
+      subject: input.reminder ? `Reminder: share installments overdue` : 'Your share installments are overdue',
+      lines: [
+        `${input.amount} of your share installments is overdue since ${input.since}.`,
+        `Pay it and record the payment with its proof in DCS before ${input.deactivationOn}, or your membership is deactivated on that day.`,
+      ],
+      action: { label: 'Pay my shares', path: '/membership/shares' },
+    });
+  }
+
+  /** The member was deactivated because share installments stayed unpaid after the warnings. */
+  async membershipSuspended(cooperativeId: string, name: string, input: { since: string; amount: string }) {
+    const [to] = await this.accountsByName(cooperativeId, [name]);
+    if (!to) return;
+    this.queue({
+      to,
+      subject: 'Your membership was deactivated',
+      lines: [
+        `Your membership was deactivated: ${input.amount} of share installments has been overdue since ${input.since}.`,
+        'Pay what is overdue, then ask the Board to activate your membership again.',
+      ],
+      action: { label: 'See my shares', path: '/membership/me' },
+    });
+  }
+
+  /** The requester of an audit, inspection or dispute: their request was accepted, declined or planned. */
+  async complianceRequest(
+    cooperativeId: string,
+    name: string,
+    input: { ref: string; title: string; change: 'accepted' | 'declined' | 'planned'; reason?: string; plan?: string },
+  ) {
+    const [to] = await this.accountsByName(cooperativeId, [name]);
+    if (!to) return;
+    const lines = {
+      accepted: [`Your request ${input.ref} "${input.title}" was accepted and is now being handled.`],
+      declined: [`Your request ${input.ref} "${input.title}" was declined.`, `Reason: ${input.reason ?? ''}`],
+      planned: [`Your request ${input.ref} "${input.title}" is planned.`, input.plan ?? ''],
+    }[input.change].filter(Boolean);
+    this.queue({
+      to,
+      subject: {
+        accepted: `Request ${input.ref} accepted`,
+        declined: `Request ${input.ref} declined`,
+        planned: `Request ${input.ref} planned`,
+      }[input.change],
+      lines,
+      action: { label: 'Open the case', path: '/compliance' },
     });
   }
 
@@ -189,10 +409,11 @@ export class Notifier {
 
   // ── Helpers ──────────────────────────────────────────────────────────
 
-  private async accountsByName(cooperativeId: string, names: string[]): Promise<Recipient[]> {
+  /** Active accounts of the cooperative with these names; with `roles`, only accounts holding one of them. */
+  private async accountsByName(cooperativeId: string, names: string[], roles?: string[]): Promise<Recipient[]> {
     if (!names.length) return [];
     const rows = await this.db.account.findMany({
-      where: { cooperativeId, status: 'Active', name: { in: names } },
+      where: { cooperativeId, status: 'Active', name: { in: names }, ...(roles ? { role: { in: roles } } : {}) },
       select: { name: true, email: true },
     });
     return rows;

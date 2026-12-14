@@ -20,7 +20,6 @@ import type {
 } from './dto/users.dto.js';
 
 const MODULE = 'User management';
-const OVERSIGHT: RoleId[] = ['rca-staff', 'dco', 'dbe'];
 
 /** Who may open the Users & access page (any one is enough). */
 export const USERS_PAGE_PERMISSIONS = [
@@ -75,6 +74,7 @@ export class UsersService {
     const groups = [
       { title: 'System administration', roles: ['system-admin'] as RoleId[] },
       ...ACCESS_CHAIN.map(({ title, roles }) => ({ title, roles })),
+      { title: 'Created in DCS', roles: this.access.roleIds().filter((id) => this.access.isCustomRole(id)) },
     ]
       .map((group) => ({
         title: group.title,
@@ -123,15 +123,16 @@ export class UsersService {
   async grant(input: GrantAccessDto) {
     const actor = await this.actors.authorize(...USERS_PAGE_PERMISSIONS);
     const me = await this.me(actor);
-    if (!this.access.grantableRoles(actor.role).includes(input.role)) {
+    const roleId = this.roleOf(input.role);
+    if (!this.access.grantableRoles(actor.role).includes(roleId)) {
       throw RuleException.forbidden('You cannot give access to this role.');
     }
-    const place = await this.placement(actor, input);
+    const place = await this.placement(actor, roleId, input);
     const username = AccountsService.usernameFor(input.email);
     await this.assertFree(input.email, username);
     const temporaryPassword = AccountsService.temporaryPassword();
     const passwordHash = await this.hasher.hash(temporaryPassword);
-    const role = this.access.role(input.role);
+    const role = this.access.role(roleId);
 
     const account = await this.db.$transaction(async (tx) => {
       const created = await tx.account.create({
@@ -140,7 +141,7 @@ export class UsersService {
           name: input.name,
           email: input.email,
           phone: input.phone,
-          role: input.role,
+          role: roleId,
           cooperativeId: place.cooperativeId || null,
           unit: place.unit,
           createdById: actor.id,
@@ -182,10 +183,11 @@ export class UsersService {
     const actor = await this.actors.authorize(...USERS_PAGE_PERMISSIONS);
     const me = await this.me(actor);
     const target = await this.manageable(me, id);
-    if (input.role !== target.role && !this.access.grantableRoles(actor.role).includes(input.role)) {
+    const roleId = this.roleOf(input.role);
+    if (roleId !== target.role && !this.access.grantableRoles(actor.role).includes(roleId)) {
       throw RuleException.forbidden('You cannot give this role.');
     }
-    const place = await this.placement(actor, input);
+    const place = await this.placement(actor, roleId, input);
     const taken = await this.db.account.findFirst({
       where: { id: { not: id }, email: { equals: input.email, mode: 'insensitive' } },
       select: { id: true },
@@ -203,7 +205,7 @@ export class UsersService {
           name: input.name,
           email: input.email,
           phone: input.phone,
-          role: input.role,
+          role: roleId,
           cooperativeId: place.cooperativeId || null,
           unit: place.unit,
         },
@@ -240,8 +242,9 @@ export class UsersService {
   }
 
   /** Assigns another role of the same kind of placement (matrix: "Assign role"). */
-  async assignRole(accountId: string, roleId: RoleId) {
+  async assignRole(accountId: string, role: string) {
     const actor = await this.actors.authorize('users.role.assign');
+    const roleId = this.roleOf(role);
     const me = await this.me(actor);
     const target = await this.manageable(me, accountId);
     if (target.role === roleId) return { message: 'Nothing changed.' };
@@ -424,18 +427,28 @@ export class UsersService {
    * Where the account belongs: its cooperative, or the area an oversight role
    * covers. The Board can only place people in its own cooperative.
    */
-  private async placement(actor: Actor, input: GrantAccessDto): Promise<{ cooperativeId: string; unit: string }> {
-    const role = input.role;
-    if (role === 'system-admin' || role === 'rca-staff') {
+  /** A role as it applies now (published or created in DCS), or a field error. */
+  private roleOf(id: string): RoleId {
+    if (!this.access.hasRole(id)) throw new RuleException('Choose a role.', { role: 'This role does not exist.' });
+    return id;
+  }
+
+  /** Where the account belongs, from the role's data scope: the agency, a district or sector, or a cooperative. */
+  private async placement(
+    actor: Actor,
+    roleId: RoleId,
+    input: GrantAccessDto,
+  ): Promise<{ cooperativeId: string; unit: string }> {
+    const { scope } = this.access.role(roleId);
+    if (scope === 'national') {
       return { cooperativeId: '', unit: 'Rwanda Cooperative Agency' };
     }
-    if (OVERSIGHT.includes(role)) {
+    if (scope === 'district' || scope === 'sector') {
       const area = input.area.replace(/\s+(District|Sector)$/i, '').trim();
-      const kind = role === 'dco' ? 'district' : 'sector';
       if (!area) {
-        throw new RuleException(`Enter the ${kind} this person covers.`, { area: 'Required.' });
+        throw new RuleException(`Enter the ${scope} this person covers.`, { area: 'Required.' });
       }
-      return { cooperativeId: '', unit: `${area} ${role === 'dco' ? 'District' : 'Sector'}` };
+      return { cooperativeId: '', unit: `${area} ${scope === 'district' ? 'District' : 'Sector'}` };
     }
     if (this.access.grantsAcrossCooperatives(actor.role)) {
       const cooperative = input.cooperativeId

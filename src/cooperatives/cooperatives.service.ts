@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { TokenService } from '@nestjs/authentication';
 import { PrismaService } from '../database/prisma.service.js';
+import { lockRow } from '../database/tx.js';
 import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import { Notifier } from '../notifications/notifier.service.js';
 import { RuleException } from '../common/rule.exception.js';
 import { day, daysBetween, iso, today } from '../common/dates.js';
 import { num } from '../common/money.js';
@@ -15,6 +18,8 @@ import type { CooperativeDto, PortfolioItemDto } from './dto/cooperatives.dto.js
 
 const MODULE = 'Cooperative registry';
 const DONE_CASE = 'Closed';
+/** Archived (deleted) cooperatives are left out of every list. */
+const LIVE = { archivedAt: null };
 
 const titleCase = (value: string) =>
   value.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (letter) => letter.toUpperCase());
@@ -30,6 +35,8 @@ export class CooperativesService {
     private readonly actors: ActorService,
     private readonly audit: AuditService,
     private readonly cmis: CmisClient,
+    private readonly tokens: TokenService,
+    private readonly notifier: Notifier,
   ) {}
 
   toDto(row: Cooperative): CooperativeDto {
@@ -51,7 +58,7 @@ export class CooperativesService {
   async list() {
     const actor = await this.actors.current();
     const rows = await this.db.cooperative.findMany({
-      where: actor.scope === 'all' ? {} : { id: { in: actor.scope } },
+      where: { ...LIVE, ...(actor.scope === 'all' ? {} : { id: { in: actor.scope } }) },
       orderBy: { name: 'asc' },
     });
     return rows.map((row) => this.toDto(row));
@@ -61,14 +68,14 @@ export class CooperativesService {
     const actor = await this.actors.current();
     if (actor.scope !== 'all' && !actor.scope.includes(id)) throw RuleException.notFound('Cooperative not found.');
     const row = await this.db.cooperative.findUnique({ where: { id } });
-    if (!row) throw RuleException.notFound('Cooperative not found.');
+    if (!row || row.archivedAt) throw RuleException.notFound('Cooperative not found.');
     return this.toDto(row);
   }
 
   /** Cooperatives registered in DCS from CMIS, with their CMIS record. */
   async registry() {
     await this.actors.authorize('cooperatives.registry.view');
-    const rows = await this.db.cooperative.findMany({ orderBy: { name: 'asc' } });
+    const rows = await this.db.cooperative.findMany({ where: LIVE, orderBy: { name: 'asc' } });
     const openers = new Map(
       (
         await this.db.account.findMany({
@@ -199,6 +206,59 @@ export class CooperativesService {
     return { id: cooperative.id, name: cooperative.name, message: `${cooperative.name} is registered in DCS.` };
   }
 
+  /**
+   * Deletes a cooperative: it is archived, never erased. It leaves every list,
+   * its user accounts are closed with the reason (and signed out), and its
+   * records and audit history are kept.
+   */
+  async archive(id: string, reason: string) {
+    const actor = await this.actors.authorize('cooperatives.registry.archive');
+    const result = await this.db.$transaction(async (tx) => {
+      await lockRow(tx, 'Cooperative', id);
+      const coop = await tx.cooperative.findUnique({ where: { id } });
+      if (!coop || !(actor.scope === 'all' || actor.scope.includes(id))) throw RuleException.notFound('Cooperative not found.');
+      if (coop.archivedAt) throw RuleException.conflict(`${coop.name} was already deleted.`);
+      await tx.cooperative.update({ where: { id }, data: { archivedAt: new Date(), archivedBy: actor.name, archiveReason: reason } });
+      const accounts = await tx.account.findMany({
+        where: { cooperativeId: id, status: 'Active' },
+        select: { id: true, name: true, email: true },
+      });
+      const closing = `The cooperative ${coop.name} was deleted from DCS: ${reason}`;
+      if (accounts.length) {
+        await tx.account.updateMany({ where: { id: { in: accounts.map((a) => a.id) } }, data: { status: 'Inactive', statusReason: closing } });
+        await tx.accountNotice.createMany({
+          data: accounts.map((account) => ({
+            accountId: account.id,
+            kind: 'status',
+            title: 'Your account was deactivated',
+            detail: `${closing}. You cannot sign in any more.`,
+          })),
+        });
+      }
+      await this.audit.log(
+        actor,
+        {
+          action: `Deleted (archived) cooperative ${coop.name}`,
+          module: MODULE,
+          recordId: id,
+          cooperativeId: id,
+          detail: `Reason: ${reason}. ${accounts.length} account${accounts.length === 1 ? '' : 's'} closed; records kept.`,
+        },
+        tx,
+      );
+      return { coop, accounts, closing };
+    });
+    // Sign the closed accounts out everywhere, then tell them why.
+    for (const account of result.accounts) {
+      await this.tokens.revokeAll(account.id).catch(() => undefined);
+      this.notifier.accountStatus({ name: account.name, email: account.email }, { active: false, reason: result.closing, by: actor.name });
+    }
+    const closed = result.accounts.length;
+    return {
+      message: `${result.coop.name} was deleted. ${closed ? `${closed} user account${closed === 1 ? ' was' : 's were'} closed; ` : ''}its records are kept in the archive.`,
+    };
+  }
+
   private async verified(query: string): Promise<{ cooperative: CmisCooperative; checks: ReturnType<typeof verifyCmisRecord> } | null> {
     const cooperative = await this.cmis.find(query);
     if (!cooperative) return null;
@@ -237,7 +297,7 @@ export class CooperativesService {
       activity,
       users,
     ] = await Promise.all([
-      this.db.cooperative.findMany({ where: actor.scope === 'all' ? {} : { id: { in: actor.scope } } }),
+      this.db.cooperative.findMany({ where: { ...LIVE, ...(actor.scope === 'all' ? {} : { id: { in: actor.scope } }) } }),
       this.db.coopValueChain.findMany({ where: { ...where, status: { in: ['Registered', 'Approved'] } }, orderBy: { createdAt: 'asc' } }),
       this.db.member.groupBy({ by: ['cooperativeId'], where: { ...where, status: 'Active' }, _count: { _all: true } }),
       this.db.member.groupBy({ by: ['cooperativeId'], where: { ...where, status: 'Active', gender: 'Female' }, _count: { _all: true } }),

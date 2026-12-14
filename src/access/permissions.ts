@@ -198,6 +198,15 @@ export const activities: Activity[] = [
     "View user dashboard (total, active and inactive users, recent logins)",
     { yes: range(1, 9) },
   ),
+  // Not in the PDF matrix (multi-factor, 2026-12-05): which roles sign in
+  // with an emailed code, and whether decisions need an approval code.
+  activity(
+    "users",
+    "users.security.set",
+    "Set sign-in codes and approval codes",
+    { yes: ADMIN },
+    { note: "Codes are sent by email; accounts on demonstration addresses cannot receive them." },
+  ),
 
   // ── Cooperative registry ───────────────────────────────────────────
   // Not in the PDF matrix: cooperatives are registered by RCA in CMIS, and DCS
@@ -222,6 +231,16 @@ export const activities: Activity[] = [
   activity("cooperatives", "cooperatives.registry.view", "View cooperatives registered in DCS", {
     all: [11, 12],
   }),
+  // Added by the project owner (not in the PDF matrix): deleting a cooperative
+  // archives it. It leaves every list and its accounts are closed; its records
+  // and audit history are kept.
+  activity(
+    "cooperatives",
+    "cooperatives.registry.archive",
+    "Delete (archive) a registered cooperative",
+    { yes: ADMIN },
+    { note: "A reason is required. The cooperative's records are kept; its user accounts are closed." },
+  ),
   activity(
     "cooperatives",
     "cooperatives.portfolio.view",
@@ -408,6 +427,17 @@ export const activities: Activity[] = [
     "Set election candidates and replace a candidate RCA raised a claim on",
     { yes: [4] },
     { note: "BOD Secretary." },
+  ),
+  // Owner's rule: a member proposes a candidate (themself or another member)
+  // for a position while the election is being planned; a member proposed
+  // must accept, then the BOD Secretary accepts the proposal onto the list
+  // or declines it with a reason.
+  activity(
+    "governance",
+    "governance.candidates.nominate",
+    "Propose a candidate for a position",
+    { yes: range(1, 8) },
+    { note: "Members of the cooperative, while the election is being planned." },
   ),
   activity(
     "governance",
@@ -634,6 +664,18 @@ export const activities: Activity[] = [
   activity("membership", "membership.payout.view", "View share capital returned to members", {
     yes: [2, 7],
   }),
+  // Member features plan, M3 (not in the PDF matrix): the Board decides on a
+  // member's request to return shares, like it verifies share payments.
+  activity(
+    "membership",
+    "membership.payout.decide",
+    "Approve (with the refund date and time) or reject a member's request to return shares",
+    { yes: [2, 4], deputy: [3] },
+    {
+      note: "A reason is required to reject. The member is notified.",
+      roleNotes: { "bod-vice-chairperson": IN_ABSENCE },
+    },
+  ),
   activity("membership", "membership.id.generate", "Generate membership ID", { own: COOP_PEOPLE }),
   activity("membership", "membership.id.view", "View membership ID", { own: COOP_PEOPLE }),
   activity("membership", "membership.id.update", "Update membership ID", { yes: [2] }),
@@ -652,9 +694,13 @@ export const activities: Activity[] = [
   }),
   // Added by the project owner (not in the PDF matrix): the BOD Chairperson and
   // Secretary issue members' cards and certificates.
-  activity("membership", "membership.card.issue", "Issue a membership card to an active member", {
-    yes: [2, 4],
-  }),
+  activity(
+    "membership",
+    "membership.card.issue",
+    "Issue a membership card to an active member",
+    { yes: [2, 4] },
+    { note: "Only when the member's share capital is fully paid." },
+  ),
   activity(
     "membership",
     "membership.certificate.issue",
@@ -814,6 +860,16 @@ export const activities: Activity[] = [
     yes: [13],
   }),
   activity("production", "production.sale.validate", "Verify and validate sales", { all: [2, 13] }),
+  // Added by the project owner (not in the PDF matrix): market linkage. Producers offer
+  // the yield they have not sold; the cooperative and oversight staff link them with buyers.
+  activity("production", "production.market.view", "View market offers of unsold yield", {
+    yes: range(1, 11),
+    all: STAFF,
+  }),
+  activity("production", "production.market.offer", "Offer unsold yield to buyers", {
+    own: [1, ...range(3, 8)],
+    all: [2, ...STAFF],
+  }),
 
   // ── Finance ────────────────────────────────────────────────────────
   // Changed by the project owner: the Board (Chair; Vice-Chair when absent)
@@ -1025,6 +1081,8 @@ export const LOCKED_PRIVILEGES = new Set([
   "users.account.update",
   "users.account.activate",
   "users.account.deactivate",
+  // Keeps the administrator able to turn codes off if email stops working.
+  "users.security.set",
 ]);
 
 /** Session timeout from the matrix: sign out after 3 hours without activity. */

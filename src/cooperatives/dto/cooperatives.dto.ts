@@ -17,6 +17,12 @@ export const RegisterFromCmisDto = z
   .meta({ id: 'RegisterFromCmis' });
 export type RegisterFromCmisDto = z.infer<typeof RegisterFromCmisDto>;
 
+/** Deleting a cooperative archives it; the reason goes to the audit log and to its closed accounts. */
+export const ArchiveCooperativeDto = z
+  .object({ reason: z.string().trim().min(5, 'Say why the cooperative is deleted (5 characters or more).').max(1000) })
+  .meta({ id: 'ArchiveCooperative' });
+export type ArchiveCooperativeDto = z.infer<typeof ArchiveCooperativeDto>;
+
 // ── Responses ──────────────────────────────────────────────────────────
 
 export const CooperativeDto = z

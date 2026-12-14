@@ -49,7 +49,14 @@ At startup the log says whether the database and the mail server are reachable (
 | Accountant | `j.uwamahoro` | SC Secretary | `p.nshimiyimana` |
 | Cashier | `f.ndayisaba` | Agronomist | `s.murekatete` |
 
-Demo accounts use addresses on the reserved `demo.dcs.test` domain, so they are never emailed. Accounts you open with real addresses are. In production (`NODE_ENV=production`) the seed creates only the reference data and one System Administrator from `ADMIN_EMAIL` / `ADMIN_PASSWORD`.
+Demo accounts use addresses on the reserved `demo.dcs.test` domain, so they are never emailed. Accounts you open with real addresses are. In production (`NODE_ENV=production`) the seed creates only the reference data and the first System Administrator, **Eric TUYISHIME** (`erictuyishime574@gmail.com`, `FIRST_ADMIN` in `prisma/seed.ts`), who opens every other account. Their first password is given on the command line and never kept in a file; they must choose their own at first sign-in:
+
+```sh
+npm run db:wipe -- --confirm <database name>   # backs up every table to backups/, then empties them
+NODE_ENV=production ADMIN_PASSWORD='<first password>' npm run db:seed
+```
+
+`db:wipe` keeps the tables and the migration history (only records go), refuses to run until the database name is typed back, and writes the backup to `backups/<time>/` (git-ignored: it holds personal data).
 
 ## How it works
 
@@ -133,6 +140,7 @@ Each feature module has its `dto/` (Zod schemas and their types), `*.service.ts`
 | `npm run db:migrate` | Create and apply a migration after changing `schema.prisma` (development) |
 | `npm run db:deploy` | Apply migrations (production, CI) |
 | `npm run db:seed` / `npm run db:reset` | Seed an empty database / empty it and seed again |
+| `npm run db:wipe -- --confirm <name>` | Back up every table to `backups/`, then delete every record (tables and migrations stay) |
 | `npm test` / `npm run test:e2e` | Unit tests / end-to-end tests against the database in `DATABASE_URL` |
 | `npm run lint`, `npm run format` | oxlint, Prettier |
 

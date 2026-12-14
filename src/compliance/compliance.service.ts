@@ -5,6 +5,9 @@ import { ActorService } from '../access/actor.service.js';
 import { AccessService } from '../access/access.service.js';
 import type { RoleId } from '../access/roles.js';
 import { AuditService } from '../audit/audit.service.js';
+import { AccountsService } from '../accounts/accounts.service.js';
+import { FilesService } from '../files/files.service.js';
+import { Notifier } from '../notifications/notifier.service.js';
 import { RuleException } from '../common/rule.exception.js';
 import { actsOn, capacity, scopeWhere, type Actor } from '../common/actor.js';
 import { day, today, toDay } from '../common/dates.js';
@@ -57,6 +60,9 @@ export class ComplianceService {
     private readonly actors: ActorService,
     private readonly access: AccessService,
     private readonly audit: AuditService,
+    private readonly files: FilesService,
+    private readonly accounts: AccountsService,
+    private readonly notifier: Notifier,
   ) {}
 
   // ── Mapping ──────────────────────────────────────────────────────────
@@ -140,6 +146,8 @@ export class ComplianceService {
       stageName: REVIEW_STAGES[row.stage] ?? '',
       ...(row.officer ? { officer: row.officer } : {}),
       ...(row.reportSummary ? { reportSummary: row.reportSummary } : {}),
+      documents: FilesService.refs(row.documents),
+      reportFiles: FilesService.refs(row.reportFiles),
     };
   }
 
@@ -335,10 +343,19 @@ export class ComplianceService {
 
   async advance(ref: string) {
     const actor = await this.caseActor(ref);
-    return this.step(ref, actor, async (item, tx) => {
+    let accepted = false;
+    const result = await this.step(ref, actor, async (item, tx) => {
       const blocker = this.advanceBlocker(item, (await this.openActions(tx, [ref])).get(ref) ?? 0);
       if (blocker) throw new RuleException(blocker);
       const from = STAGES[item.kind][item.stage] ?? '';
+      // Leaving the first step means the request was accepted: tell the requester.
+      if (item.stage === 0 && STAGES[item.kind].length > 1) {
+        accepted = true;
+        await this.tellRequester(tx, item, {
+          title: `Request ${ref} accepted`,
+          detail: `"${item.title}" was accepted and is now being handled.`,
+        });
+      }
       if (item.stage === STAGES[item.kind].length - 1) {
         item.status = 'Closed';
         item.closedReason = 'All steps completed.';
@@ -347,19 +364,28 @@ export class ComplianceService {
       item.stage += 1;
       item.status = STAGE_STATUS[item.kind][item.stage] ?? item.status;
       const to = STAGES[item.kind][item.stage] ?? '';
-      return { action: `Moved case ${ref} to "${to}"`, detail: `From "${from}"`, message: `Moved to "${to}".` };
+      return {
+        action: `Moved case ${ref} to "${to}"`,
+        detail: `From "${from}"`,
+        message: accepted ? `Request accepted and moved to "${to}". The requester is notified.` : `Moved to "${to}".`,
+      };
     });
+    if (accepted) this.emailRequester(result.case, 'accepted');
+    return result;
   }
 
   /** The committee (or RCA for arbitration) declines a request at intake. */
   async reject(ref: string, reason: string) {
     const actor = await this.caseActor(ref);
-    return this.step(ref, actor, (item) => {
+    const result = await this.step(ref, actor, async (item, tx) => {
       if (item.stage !== 0) throw new RuleException('Only a new request can be declined.');
       item.status = 'Closed';
       item.closedReason = `Declined: ${reason}`;
-      return { action: `Declined request ${ref}`, detail: `Reason: ${reason}`, message: 'Request declined. The requester sees the reason.' };
+      await this.tellRequester(tx, item, { title: `Request ${ref} declined`, detail: `"${item.title}" was declined. Reason: ${reason}` });
+      return { action: `Declined request ${ref}`, detail: `Reason: ${reason}`, message: 'Request declined. The requester is notified with the reason.' };
     });
+    this.emailRequester(result.case, 'declined', { reason });
+    return result;
   }
 
   /** The requester withdraws a request not taken up yet. */
@@ -391,17 +417,17 @@ export class ComplianceService {
 
   async plan(ref: string, input: PlanCaseDto) {
     const actor = await this.caseActor(ref);
-    return this.step(ref, actor, (item) => {
+    const summary = `Lead ${input.lead}${input.team ? `, team ${input.team}` : ''}; ${input.schedule}${input.location ? ` at ${input.location}` : ''}`;
+    const result = await this.step(ref, actor, async (item, tx) => {
       if (item.kind !== 'arbitration' && item.stage >= GA_STAGE[item.kind]) {
         throw new RuleException('The plan cannot change once the report is with the General Assembly.');
       }
       Object.assign(item, input);
-      return {
-        action: `Recorded the plan of ${ref}`,
-        detail: `Lead ${input.lead}${input.team ? `, team ${input.team}` : ''}; ${input.schedule}${input.location ? ` at ${input.location}` : ''}`,
-        message: 'Plan saved.',
-      };
+      await this.tellRequester(tx, item, { title: `Request ${ref} planned`, detail: `"${item.title}": ${summary}.` });
+      return { action: `Recorded the plan of ${ref}`, detail: summary, message: 'Plan saved. The requester is notified.' };
     });
+    this.emailRequester(result.case, 'planned', { plan: `When and who: ${summary}.` });
+    return result;
   }
 
   async requestRecord(ref: string, record: string) {
@@ -694,9 +720,21 @@ export class ComplianceService {
       if (await tx.externalReview.count({ where: { caseRef: input.caseRef, finding: input.finding, stage: { lt: REVIEW_LAST } } })) {
         throw RuleException.conflict('A review of this finding is already in progress.');
       }
+      const documents = await this.files.attach(tx, actor, input.documents);
       const ref = await nextRef(tx, 'RCA-REF');
       const review = await tx.externalReview.create({
-        data: { ref, ...input, cooperativeId: row.cooperativeId, requestedBy: actor.name, requestedOn: toDay(today()), stage: 0 },
+        data: {
+          ref,
+          caseRef: input.caseRef,
+          finding: input.finding,
+          reason: input.reason,
+          files: documents.length || input.files,
+          documents,
+          cooperativeId: row.cooperativeId,
+          requestedBy: actor.name,
+          requestedOn: toDay(today()),
+          stage: 0,
+        },
       });
       await this.log(tx, actor, input.caseRef, `Requested RCA review ${ref} of ${input.caseRef}, finding ${input.finding}`, input.reason, row.cooperativeId);
       return { message: `Review ${ref} sent to RCA.`, review: this.reviewDto(review) };
@@ -722,6 +760,7 @@ export class ComplianceService {
           throw new RuleException('Write the conclusion of the RCA report (20 characters or more).', { reportSummary: 'Required.' });
         }
         data.reportSummary = input.reportSummary;
+        data.reportFiles = await this.files.attach(tx, actor, input.reportFiles, FilesService.refs(review.reportFiles));
       }
       const row = await tx.externalReview.update({ where: { ref }, data });
       const issued = row.stage === REVIEW_LAST;
@@ -837,6 +876,23 @@ export class ComplianceService {
   private async roleOf(tx: Tx, cooperativeId: string, name: string) {
     const account = await tx.account.findFirst({ where: { cooperativeId, name }, select: { role: true } });
     return account ? (this.access.role(account.role as RoleId)?.shortName ?? account.role) : 'Member';
+  }
+
+  /** In-app notice to whoever made the request (their account, if it is still active). */
+  private async tellRequester(tx: Tx, item: Case, notice: { title: string; detail: string }) {
+    const row = await tx.complianceCase.findUnique({ where: { ref: item.ref }, select: { requesterId: true } });
+    const account = await tx.account.findFirst({
+      where: row?.requesterId ? { id: row.requesterId, status: 'Active' } : { cooperativeId: item.cooperativeId, name: item.requester, status: 'Active' },
+      select: { id: true },
+    });
+    if (account) await this.accounts.pushNotice(tx, account.id, { kind: 'compliance', ...notice });
+  }
+
+  /** Email to the requester once the step is saved (never fails the request). */
+  private emailRequester(item: ComplianceCaseDto, change: 'accepted' | 'declined' | 'planned', extra: { reason?: string; plan?: string } = {}) {
+    void this.notifier
+      .complianceRequest(item.cooperativeId, item.requester, { ref: item.ref, title: item.title, change, ...extra })
+      .catch(() => undefined);
   }
 
   private log(tx: Tx, actor: Actor, recordId: string, action: string, detail: string, cooperativeId: string) {

@@ -8,7 +8,16 @@ import {
   type Activity,
   type ModuleId,
 } from './permissions.js';
-import { ACCESS_CHAIN, ROLE_IDS, roles as baselineRoles, type Role, type RoleId } from './roles.js';
+import {
+  ACCESS_CHAIN,
+  ROLE_IDS,
+  isCustomRoleId,
+  roles as baselineRoles,
+  type Role,
+  type RoleGroup,
+  type RoleId,
+  type RoleScope,
+} from './roles.js';
 
 export type Availability = 'live' | 'development' | 'offline';
 export type AccessMap = Partial<Record<RoleId, AccessLevel>>;
@@ -67,8 +76,15 @@ type ChangeRow = {
   availabilityAt: Date | null;
 };
 
+/** A role the System Administrator created (the `CustomRole` table). */
+type CustomRoleRow = { id: string; name: string; shortName: string; group: string; scope: string };
+
 type State = {
+  /** Every role: the 18 of the published matrix in its order, then those created in DCS. */
+  roleIds: RoleId[];
   roles: Record<RoleId, Role>;
+  /** Each role as published, or as created: what a rename is compared with. */
+  published: Record<RoleId, Role>;
   activities: Activity[];
   byKey: Map<string, Activity>;
   rows: PrivilegeRow[];
@@ -86,12 +102,12 @@ export type AccountRef = {
 const REFRESH_MS = 5_000;
 const baselineByKey = new Map(BASELINE.map((item) => [item.key, item]));
 
-/** Keeps only valid role → level pairs from a stored assignment. */
-function accessMap(value: unknown): AccessMap | undefined {
+/** Keeps only pairs of a known role and a valid level from a stored assignment. */
+function accessMap(value: unknown, known: Record<RoleId, Role>): AccessMap | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const map: AccessMap = {};
   for (const [role, level] of Object.entries(value as Record<string, unknown>)) {
-    if ((ROLE_IDS as readonly string[]).includes(role) && ACCESS_LEVELS.includes(level as AccessLevel)) {
+    if (Object.hasOwn(known, role) && ACCESS_LEVELS.includes(level as AccessLevel)) {
       map[role as RoleId] = level as AccessLevel;
     }
   }
@@ -110,7 +126,7 @@ function accessMap(value: unknown): AccessMap | undefined {
 @Injectable()
 export class AccessService {
   private readonly logger = new Logger(AccessService.name);
-  private state: State = AccessService.compute([], [], []);
+  private state: State = AccessService.compute([], [], [], []);
   private loadedAt = 0;
   private loading: Promise<void> | null = null;
 
@@ -128,12 +144,13 @@ export class AccessService {
   async reload(): Promise<void> {
     this.loading ??= (async () => {
       try {
-        const [roleRows, changeRows, customRows] = await Promise.all([
+        const [roleRows, changeRows, customRows, customRoleRows] = await Promise.all([
           this.db.roleSetting.findMany(),
           this.db.privilegeChange.findMany(),
           this.db.customPrivilege.findMany({ orderBy: { createdAt: 'asc' } }),
+          this.db.customRole.findMany({ orderBy: { createdAt: 'asc' } }),
         ]);
-        this.state = AccessService.compute(roleRows, changeRows, customRows);
+        this.state = AccessService.compute(roleRows, changeRows, customRows, customRoleRows);
         this.loadedAt = Date.now();
       } catch (error) {
         // Keep serving the last known matrix; the next request retries.
@@ -157,12 +174,27 @@ export class AccessService {
     }[],
     changeRows: ChangeRow[],
     customRows: { key: string; module: string; label: string; note: string }[],
+    customRoleRows: CustomRoleRow[],
   ): State {
+    // The published roles, then the created ones (as created: renames are applied below, like any role's).
+    const bases: Role[] = [
+      ...ROLE_IDS.map((id) => baselineRoles[id]),
+      ...customRoleRows
+        .filter((row) => isCustomRoleId(row.id))
+        .map((row) => ({
+          id: row.id as RoleId,
+          name: row.name,
+          shortName: row.shortName,
+          group: row.group as RoleGroup,
+          scope: row.scope as RoleScope,
+          custom: true,
+        })),
+    ];
     const roles = {} as Record<RoleId, Role>;
+    const published = {} as Record<RoleId, Role>;
     const roleChanged = new Set<RoleId>();
-    for (const id of ROLE_IDS) {
-      const base = baselineRoles[id];
-      const change = roleRows.find((row) => row.roleId === id);
+    for (const base of bases) {
+      const change = roleRows.find((row) => row.roleId === base.id);
       const role: Role = {
         ...base,
         name: change?.name ?? base.name,
@@ -171,9 +203,11 @@ export class AccessService {
       };
       if (change?.description) role.description = change.description;
       if (change && !change.active && change.inactiveReason) role.inactiveReason = change.inactiveReason;
-      roles[id] = role;
-      if (change && (change.name || change.shortName || change.description || !change.active)) {
-        roleChanged.add(id);
+      roles[base.id] = role;
+      published[base.id] = base;
+      // A created role is described when it is created: only a rename or deactivation changes it.
+      if (change && (change.name || change.shortName || (change.description && !base.custom) || !change.active)) {
+        roleChanged.add(base.id);
       }
     }
 
@@ -202,7 +236,7 @@ export class AccessService {
       else delete item.note;
       item.active = change?.active !== false;
       const availability = (change?.availability ?? 'live') as Availability;
-      const assigned = accessMap(change?.access) ?? { ...base?.access };
+      const assigned = accessMap(change?.access, roles) ?? { ...base?.access };
       item.access = item.active && availability === 'live' ? { ...assigned } : {};
       rows.push({
         key: item.key,
@@ -230,7 +264,15 @@ export class AccessService {
         availabilityAt: change?.availabilityAt?.toISOString() ?? '',
       });
     }
-    return { roles, activities: list, byKey: new Map(list.map((item) => [item.key, item])), rows, roleChanged };
+    return {
+      roleIds: bases.map((role) => role.id),
+      roles,
+      published,
+      activities: list,
+      byKey: new Map(list.map((item) => [item.key, item])),
+      rows,
+      roleChanged,
+    };
   }
 
   // ── Roles ────────────────────────────────────────────────────────────
@@ -239,8 +281,27 @@ export class AccessService {
     return this.state.roles[id];
   }
 
+  /** Every role as it applies now: the published matrix's in its order, then those created in DCS. */
   roles(): Role[] {
-    return ROLE_IDS.map((id) => this.state.roles[id]);
+    return this.state.roleIds.map((id) => this.state.roles[id]);
+  }
+
+  roleIds(): RoleId[] {
+    return [...this.state.roleIds];
+  }
+
+  /** Whether the role exists now (published, or created in DCS). */
+  hasRole(id: string): id is RoleId {
+    return Object.hasOwn(this.state.roles, id);
+  }
+
+  /** The role as published, or as created in DCS: what its current name is compared with. */
+  publishedRole(id: RoleId): Role {
+    return this.state.published[id];
+  }
+
+  isCustomRole(id: RoleId): boolean {
+    return this.state.published[id]?.custom === true;
   }
 
   roleChanged(id: RoleId): boolean {
@@ -305,7 +366,7 @@ export class AccessService {
 
   /** Roles `role` may give access to. The System Administrator may give every role. */
   grantableRoles(role: RoleId): RoleId[] {
-    if (this.can(role, 'users.account.create')) return [...ROLE_IDS];
+    if (this.can(role, 'users.account.create')) return this.roleIds();
     return ACCESS_CHAIN.filter((step) => this.can(role, step.permission)).flatMap((step) => step.roles);
   }
 

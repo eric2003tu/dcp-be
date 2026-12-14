@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ACCESS_LEVELS, MODULE_IDS } from '../../access/permissions.js';
-import { ROLE_IDS } from '../../access/roles.js';
+import { ROLE_SCOPES } from '../../access/roles.js';
+import { roleIdSchema } from '../../common/schemas.js';
 
 // ── Requests ───────────────────────────────────────────────────────────
 
@@ -29,7 +30,8 @@ export const AccountNoticeDto = z
   .object({
     id: z.string(),
     at: z.string(),
-    kind: z.enum(['credentials', 'password', 'status', 'reset-request']),
+    /** membership: shares, arrears and returns of shares; compliance: the person's audit, inspection or dispute requests. */
+    kind: z.enum(['credentials', 'password', 'status', 'reset-request', 'membership', 'compliance']),
     title: z.string(),
     detail: z.string(),
     about: z.string().optional().describe('Account a reset request is about'),
@@ -39,14 +41,15 @@ export type AccountNoticeDto = z.infer<typeof AccountNoticeDto>;
 
 export const RoleDto = z
   .object({
-    id: z.enum(ROLE_IDS),
+    id: roleIdSchema,
     name: z.string(),
     shortName: z.string(),
     group: z.string(),
-    scope: z.enum(['cooperative', 'sector', 'district', 'national']),
+    scope: z.enum(ROLE_SCOPES),
     description: z.string().optional(),
     active: z.boolean().optional(),
     inactiveReason: z.string().optional(),
+    custom: z.boolean().optional().describe('Created in DCS, not part of the published matrix'),
   })
   .meta({ id: 'Role' });
 
@@ -74,7 +77,7 @@ export const AccountDto = z
     name: z.string(),
     email: z.string(),
     phone: z.string(),
-    role: z.enum(ROLE_IDS),
+    role: roleIdSchema,
     cooperativeId: z.string(),
     unit: z.string(),
     status: z.enum(['Active', 'Inactive']),
@@ -83,6 +86,8 @@ export const AccountDto = z
     createdAt: z.string(),
     lastLoginAt: z.string(),
     mustChangePassword: z.boolean(),
+    /** The profile photo (open it with `GET /files/{id}`); '' when none. */
+    photoFileId: z.string(),
   })
   .meta({ id: 'Account' });
 export type AccountDto = z.infer<typeof AccountDto>;
@@ -91,6 +96,8 @@ export const SessionDto = z
   .object({
     account: AccountDto,
     role: RoleDto,
+    /** Every role as it applies now, so the interface names and places roles created in DCS too. */
+    roles: z.array(RoleDto),
     cooperative: z.object({ id: z.string(), name: z.string() }).nullable(),
     /** What the role may do, with the matrix level and condition of each activity. */
     permissions: z.array(GrantedActivityDto),
@@ -100,6 +107,8 @@ export const SessionDto = z
     privilegeNotices: z.array(PrivilegeNoticeDto),
     /** The matrix: sign out after this long without activity. */
     idleTimeoutMs: z.number(),
+    /** Whether decisions need an approval code, and whether this role signs in with a code. */
+    security: z.object({ approvalCodes: z.boolean(), signInCode: z.boolean() }),
   })
   .meta({ id: 'Session' });
 export type SessionDto = z.infer<typeof SessionDto>;

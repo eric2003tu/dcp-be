@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AccountDto } from '../../auth/dto/auth.dto.js';
 
 export const PHONE = /^\+?[0-9 ]{9,15}$/;
 
@@ -44,3 +45,10 @@ export const ChangePasswordDto = z
   })
   .meta({ id: 'ChangePassword' });
 export type ChangePasswordDto = z.infer<typeof ChangePasswordDto>;
+
+/** A profile photo: JPG, PNG or WebP, up to 2 MB. */
+export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+
+export const ProfilePhotoResultDto = z
+  .object({ message: z.string(), account: AccountDto })
+  .meta({ id: 'ProfilePhotoResult' });

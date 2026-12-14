@@ -53,6 +53,11 @@ model Cooperative {
   acceptedWarnings String[]  @default([])
   source           String    @default("Entered in DCS")
   createdAt        DateTime  @default(now())
+  /// Set when the cooperative is deleted: it is archived, never erased. It
+  /// leaves every list and its accounts are closed; its records stay.
+  archivedAt       DateTime?
+  archivedBy       String    @default("")
+  archiveReason    String    @default("")
 
   accounts Account[]
 }
@@ -75,11 +80,57 @@ model Account {
   lastLoginAt        DateTime?
   passwordHash       String
   mustChangePassword Boolean   @default(false)
+  /// The person's profile photo (a StoredFile), if they chose one.
+  photoFileId        String?
 
-  notices AccountNotice[]
+  notices       AccountNotice[]
+  securityCodes SecurityCode[]
 
   @@index([cooperativeId])
   @@index([role])
+}
+
+/// One-time codes sent by email: the second step of signing in, and approval
+/// codes that confirm a decision (step-up). Only a keyed hash of each code is
+/// kept; a code works once, for 5 minutes, and 5 wrong tries end it.
+model SecurityCode {
+  /// Random and unguessable: the challenge the client sends back with the code.
+  id             String    @id
+  accountId      String
+  account        Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// sign-in | step-up
+  purpose        String
+  /// What an approval code confirms, as the person saw it (e.g. "Approve").
+  action         String    @default("")
+  /// email (SMS needs a gateway DCS does not have)
+  channel        String    @default("email")
+  /// The masked address the code went to.
+  sentTo         String
+  codeHash       String
+  attempts       Int       @default(0)
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime
+  /// When the right code was entered.
+  verifiedAt     DateTime?
+  /// Approval codes: keyed hash of the token given once the code is right.
+  tokenHash      String?   @unique
+  tokenExpiresAt DateTime?
+  /// When the token confirmed a decision (it works once).
+  usedAt         DateTime?
+
+  @@index([accountId, purpose, createdAt])
+}
+
+/// Security choices of the System Administrator (a single row; without it the
+/// defaults apply: no sign-in codes, no approval codes).
+model SecuritySetting {
+  id              Int      @id @default(1)
+  /// Roles that sign in with an emailed code after the password.
+  signInCodeRoles String[] @default([])
+  /// Decisions (approve, validate, verify, publish, sign, delete…) need an approval code.
+  approvalCodes   Boolean  @default(false)
+  updatedBy       String   @default("")
+  updatedAt       DateTime @updatedAt
 }
 
 /// Messages to an account holder about their own account, or reset requests
@@ -174,6 +225,22 @@ model RoleSetting {
   updatedAt      DateTime @updatedAt
 }
 
+/// A role the System Administrator created in DCS, on top of the 18 of the
+/// published matrix (ids start with "custom-"). It is kept as created: later
+/// renames, its description and deactivation are in RoleSetting, and its
+/// privileges in PrivilegeChange, as for every role.
+model CustomRole {
+  id        String   @id
+  name      String
+  shortName String
+  /// One of the matrix groups, e.g. "Cooperative staff".
+  group     String
+  /// cooperative | sector | district | national: where its data comes from.
+  scope     String
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
 model PrivilegeChange {
   key               String   @id
   label             String?
@@ -265,9 +332,22 @@ model Meeting {
   quorum               String    @default("Not yet held")
   quorumValidatedBy    String    @default("")
   statusReason         String    @default("")
+  /// HH:MM on the meeting day; '' when not set (the meeting then counts 3 hours).
+  endTime              String    @default("")
+  /// IANA time zone of `date`, `time` and `endTime`.
+  timeZone             String    @default("Africa/Kigali")
+  /// Agenda items, in order.
+  agenda               String[]  @default([])
+  chairperson          String    @default("")
+  minuteTaker          String    @default("")
+  /// https link to join online; '' for a meeting in person only.
+  onlineLink           String    @default("")
 
-  invitees MeetingInvitee[]
-  minutes  Minutes?
+  invitees        MeetingInvitee[]
+  minutes         Minutes?
+  responseChanges MeetingResponseChange[]
+  attendance      MeetingAttendance[]
+  invitationLinks MeetingInvitationLink[]
 
   @@index([cooperativeId, date])
 }
@@ -283,6 +363,68 @@ model MeetingInvitee {
   respondedAt DateTime?
 
   @@unique([meetingId, name])
+}
+
+/// Every answer an invitee gave (spec: response history), with its receipt.
+model MeetingResponseChange {
+  id        Int      @id @default(autoincrement())
+  /// Receipt reference, e.g. RSP-2026-014.
+  reference String   @unique
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  /// The invitee, matched by name as on the invitation list.
+  name      String
+  accountId String?
+  /// Pending | Accepted | Declined
+  from      String
+  /// Accepted | Declined
+  to        String
+  reason    String   @default("")
+  /// web | ussd | sms
+  channel   String   @default("web")
+  at        DateTime @default(now())
+
+  @@index([meetingId, name])
+}
+
+/// Attendance per invitee: a self check-in, or the Supervisory Committee's record.
+model MeetingAttendance {
+  id         Int      @id @default(autoincrement())
+  /// Check-in reference, e.g. CHK-2026-007.
+  reference  String   @unique
+  meetingId  String
+  meeting    Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  name       String
+  /// Attended | Absent
+  status     String
+  /// self | committee
+  method     String
+  at         DateTime @default(now())
+  recordedBy String
+
+  @@unique([meetingId, name])
+}
+
+/// The secure link of an emailed invitation: only a hash of the token is kept.
+model MeetingInvitationLink {
+  tokenHash String    @id
+  meetingId String
+  meeting   Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  /// The invitee the link was sent to.
+  name      String
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  usedAt    DateTime?
+
+  @@index([meetingId])
+}
+
+/// Member ID confirmations that failed, per account (5 lock it for 15 minutes).
+model MemberIdCheck {
+  accountId   String    @id
+  failures    Int       @default(0)
+  lockedUntil DateTime?
+  updatedAt   DateTime  @updatedAt
 }
 
 model Minutes {
@@ -329,46 +471,90 @@ model MinutesActionItem {
 }
 
 model Election {
-  id            String    @id
-  cooperativeId String
-  createdBy     String
-  createdAt     DateTime  @default(now())
-  updatedBy     String
-  updatedAt     DateTime  @updatedAt
-  source        String    @default("Entered in DCS")
-  title         String
-  type          String
-  positions     String[]
-  votingDay     DateTime  @db.Date
-  status        String
+  id                  String    @id
+  cooperativeId       String
+  createdBy           String
+  createdAt           DateTime  @default(now())
+  updatedBy           String
+  updatedAt           DateTime  @updatedAt
+  source              String    @default("Entered in DCS")
+  title               String
+  type                String
+  positions           String[]
+  votingDay           DateTime  @db.Date
+  status              String
   /// Members eligible to vote, fixed when voting opens.
-  eligible      Int       @default(0)
-  note          String    @default("")
-  publishedBy   String    @default("")
-  publishedAt   DateTime?
+  eligible            Int       @default(0)
+  note                String    @default("")
+  publishedBy         String    @default("")
+  publishedAt         DateTime?
+  /// Where members vote (hall or address).
+  location            String    @default("")
+  /// Voting window on the voting day, HH:MM in Africa/Kigali; empty = the whole day.
+  votingStart         String    @default("")
+  votingEnd           String    @default("")
+  /// Last day members may apply or propose candidates; none = while the list is being prepared.
+  applicationDeadline DateTime? @db.Date
+  openedAt            DateTime?
+  closedAt            DateTime?
+  /// Who closed the vote, or "Closed automatically at the end of the voting window".
+  closedBy            String    @default("")
+  resultsPublishedBy  String    @default("")
+  resultsPublishedAt  DateTime?
 
-  candidates Candidate[]
-  ballots    Ballot[]
+  candidates          Candidate[]
+  ballots             Ballot[]
+  participations      ElectionParticipation[]
 
   @@index([cooperativeId, votingDay])
+  @@index([status])
 }
 
 model Candidate {
+  id             String   @id
+  electionId     String
+  election       Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  seq            Int
+  name           String
+  position       String
+  /// Nominated | Declined | Proposed | Approved | Claim | Replaced | Withdrawn
+  status         String
+  /// RCA's claim, or why a member's proposal was declined.
+  claim          String   @default("")
+  replaces       String   @default("")
+  addedBy        String
+  addedById      String   @default("")
+  reviewedBy     String   @default("")
+  votes          Int      @default(0)
+  /// Why the member applied or was proposed.
+  statement      String   @default("")
+  /// Documents of the application (FileRef[]).
+  files          Json     @default("[]")
+  /// Leader criteria the candidate confirmed meeting (their text when confirmed).
+  criteria       String[] @default([])
+  /// '' (added by the Secretary), Pending, Given or Refused: a nominee's consent.
+  consent        String   @default("")
+  consentAt      DateTime?
+  submittedAt    DateTime @default(now())
+  withdrawnAt    DateTime?
+  withdrawReason String   @default("")
+
+  @@index([electionId, seq])
+  @@index([electionId, position, name])
+}
+
+/// A member's one-time confirmation that they take part in an election (the
+/// participation register used for quorum). It is not a vote.
+model ElectionParticipation {
+  /// Confirmation reference shown to the member, e.g. ELC-7K2Q9M4D.
   id         String   @id
   electionId String
   election   Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
-  seq        Int
-  name       String
-  position   String
-  /// Proposed | Approved | Claim | Replaced
-  status     String
-  claim      String   @default("")
-  replaces   String   @default("")
-  addedBy    String
-  reviewedBy String   @default("")
-  votes      Int      @default(0)
+  memberId   String
+  member     String
+  at         DateTime @default(now())
 
-  @@index([electionId, seq])
+  @@unique([electionId, memberId])
 }
 
 /// Who voted for which position. Secret: the choice is not kept with the voter.
@@ -380,6 +566,8 @@ model Ballot {
   voter      String
   position   String
   at         DateTime @default(now())
+  /// Receipt reference of the submission (random; it confirms the vote was cast, never the choice).
+  receipt    String   @default("")
 
   @@unique([electionId, voterId, position])
 }
@@ -408,6 +596,12 @@ model Member {
   /// Pending | Active | Inactive
   status        String
   statusReason  String   @default("")
+  /// First share installment past its due date and still unpaid (arrears job).
+  overdueSince    DateTime? @db.Date
+  /// First arrears warning for `overdueSince` (the grace period runs from it),
+  /// and how many warnings were sent for it.
+  overdueWarnedAt DateTime?
+  overdueWarnings Int       @default(0)
 
   @@index([cooperativeId, name])
 }
@@ -456,6 +650,11 @@ model SharePayment {
   verifiedBy    String    @default("")
   verifiedOn    DateTime? @db.Date
   rejectReason  String    @default("")
+  /// Proof of payment the member attached (FileRefs).
+  proof         Json      @default("[]")
+  /// A purchase paid in installments: how many (1 = full payment). Null on
+  /// older rows, where the type ("Installment 1 of 3") says it.
+  installments  Int?
 
   @@index([cooperativeId, member])
 }
@@ -476,8 +675,16 @@ model SharePayout {
   profit        Decimal  @db.Decimal(18, 2)
   total         Decimal  @db.Decimal(18, 2)
   date          DateTime @db.Date
-  /// Calculated | Paid
-  status        String
+  /// Requested | Approved | Rejected | Paid ("Calculated" on older rows = Requested)
+  status         String
+  decidedBy      String    @default("")
+  decidedAt      DateTime?
+  /// Why it was rejected, or a note with the approval.
+  decisionReason String    @default("")
+  /// When the member collects the refund (set on approval).
+  refundAt       DateTime?
+  paidBy         String    @default("")
+  paidAt         DateTime?
 
   @@index([cooperativeId])
 }
@@ -635,8 +842,26 @@ model Plan {
   status        String
   reviewedBy    String   @default("")
   reason        String   @default("")
+  /// Derived from the product and the catalogue when the plan is saved.
+  cluster       String   @default("")
+  cropCategory  String   @default("")
+  /// The plan's own dates, within its season (null on plans made before them).
+  start         DateTime? @db.Date
+  end           DateTime? @db.Date
+  /// Member | Cooperative: whose land. Yield on cooperative land is not the member's to sell.
+  landOwner     String   @default("Member")
+  /// [{ item, unit, qty, unitPrice, total, files: FileRef[] }]
+  inputs        Json     @default("[]")
+  /// [{ activity, people, days, dailyRate, total, files: FileRef[] }]
+  labour        Json     @default("[]")
+  /// Fields of the plan's cluster (livestock, mining, trading…), by key.
+  details       Json     @default("{}")
+  /// Recomputed by the server on every save.
+  inputsTotal   Decimal  @default(0) @db.Decimal(18, 2)
+  labourTotal   Decimal  @default(0) @db.Decimal(18, 2)
 
   @@index([cooperativeId, member])
+  @@index([cooperativeId, season])
 }
 
 model Harvest {
@@ -660,6 +885,14 @@ model Harvest {
   status        String
   reviewedBy    String   @default("")
   reason        String   @default("")
+  /// Land harvested in this batch (ha); the batches of a plan together cover at most its land.
+  area          Float    @default(0)
+  /// Yield kept back (kg): for the household's food, for seeds, and given to the cooperative.
+  reservedFood        Float     @default(0)
+  reservedSeeds       Float     @default(0)
+  reservedCooperative Float     @default(0)
+  reservedBy          String    @default("")
+  reservedAt          DateTime?
 
   @@index([cooperativeId, member])
   @@index([planId])
@@ -681,12 +914,48 @@ model Sale {
   quantity      Float
   price         Decimal  @db.Decimal(18, 2)
   amount        Decimal  @db.Decimal(18, 2)
+  /// Legacy single field: Unpaid or the method. Kept in step with the three below.
   payment       String
+  /// Paid | Partially paid | Not paid | Pending ('' on sales recorded before it: derived from `payment`).
+  paymentStatus String   @default("")
+  /// RWF received so far (null on sales recorded before it).
+  amountPaid    Decimal? @db.Decimal(18, 2)
+  /// Mobile money | Bank transfer | Cash, or '' when nothing was paid.
+  paymentMethod String   @default("")
   status        String
   reviewedBy    String   @default("")
   reason        String   @default("")
 
   @@index([cooperativeId, member])
+}
+
+/// Unsold yield a producer offers to buyers (market linkage).
+model MarketOffer {
+  /// MK-…
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  member        String
+  productId     String
+  product       String
+  /// kg offered; at most the producer's stock when offered.
+  quantity      Float
+  /// Asking price, RWF per kg.
+  price         Decimal  @db.Decimal(18, 2)
+  availableFrom DateTime @db.Date
+  location      String   @default("")
+  contact       String   @default("")
+  note          String   @default("")
+  /// Open | Sold | Withdrawn
+  status        String
+  statusReason  String   @default("")
+
+  @@index([cooperativeId, status])
+  @@index([cooperativeId, member, productId])
 }
 
 // ── Finance ─────────────────────────────────────────────────────────────
@@ -979,6 +1248,9 @@ model ExternalReview {
   stage         Int
   officer       String?
   reportSummary String?
+  /// Supporting documents of the request, and the RCA report's documents (FileRefs).
+  documents     Json     @default("[]")
+  reportFiles   Json     @default("[]")
 
   @@index([caseRef])
 }

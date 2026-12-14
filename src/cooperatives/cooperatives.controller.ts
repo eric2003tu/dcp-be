@@ -1,11 +1,12 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Permission, SignedIn } from '../access/permission.decorator.js';
 import { ApiErrors, ApiResult } from '../common/swagger.js';
-import { idParam } from '../common/schemas.js';
+import { idParam, messageSchema } from '../common/schemas.js';
 import { CooperativesService } from './cooperatives.service.js';
 import {
+  ArchiveCooperativeDto,
   CmisInfoDto,
   CmisLookupQueryDto,
   CmisLookupResultDto,
@@ -78,5 +79,18 @@ export class CooperativesController {
   @ApiResult(CooperativeDto)
   get(@Param('id', { schema: idParam }) id: string) {
     return this.cooperatives.get(id);
+  }
+
+  @Delete(':id')
+  @HttpCode(200)
+  @Permission('cooperatives.registry.archive')
+  @ApiOperation({
+    summary: 'Delete a registered cooperative (it is archived, never erased)',
+    description:
+      'The cooperative leaves every list and its user accounts are closed (signed out, with the reason). Its members, finances, meetings and audit history are kept. The reason (5 characters or more) goes to the audit log.',
+  })
+  @ApiResult(messageSchema)
+  archive(@Param('id', { schema: idParam }) id: string, @Body({ schema: ArchiveCooperativeDto }) body: ArchiveCooperativeDto) {
+    return this.cooperatives.archive(id, body.reason);
   }
 }

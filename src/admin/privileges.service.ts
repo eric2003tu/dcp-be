@@ -4,9 +4,10 @@ import { lockKey, type Tx } from '../database/tx.js';
 import { AccessService, type AccessMap } from '../access/access.service.js';
 import { ActorService } from '../access/actor.service.js';
 import type { AccessLevel } from '../access/permissions.js';
-import { ROLE_IDS, type RoleId } from '../access/roles.js';
+import type { RoleId } from '../access/roles.js';
 import { AuditService } from '../audit/audit.service.js';
 import { RuleException, assertFields } from '../common/rule.exception.js';
+import { slug } from '../common/slug.js';
 import type { Actor } from '../common/actor.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type {
@@ -26,15 +27,6 @@ const LEVEL_WORD: Record<AccessLevel, string> = {
   conditional: 'Conditional',
 };
 const AVAILABILITY_WORD = { live: 'Live', development: 'Under development', offline: 'Offline' } as const;
-
-const slug = (text: string) =>
-  text
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 48);
 
 type Cell = { key: string; role: RoleId; level: AccessLevel | '' };
 
@@ -163,14 +155,16 @@ export class PrivilegesService {
   }
 
   /** Who holds one privilege and how; roles left out lose it. */
-  async assign(key: string, access: Partial<Record<RoleId, AccessLevel | ''>>) {
+  async assign(key: string, access: Record<string, AccessLevel | ''>) {
     this.existing(key);
-    const cells: Cell[] = ROLE_IDS.map((role) => ({ key, role, level: access[role] ?? '' }));
+    await this.access.ensureFresh();
+    for (const role of Object.keys(access)) this.roleId(role);
+    const cells: Cell[] = this.access.roleIds().map((role) => ({ key, role, level: access[role] ?? '' }));
     return this.assignCells({ cells });
   }
 
   /** One role's privileges in one go: key → level, or '' to take it away. */
-  async assignRole(role: RoleId, changes: Record<string, AccessLevel | ''>) {
+  async assignRole(role: string, changes: Record<string, AccessLevel | ''>) {
     return this.assignCells({ cells: Object.entries(changes).map(([key, level]) => ({ key, role, level })) });
   }
 
@@ -178,7 +172,9 @@ export class PrivilegesService {
   async assignCells(input: AssignCellsDto) {
     const actor = await this.actors.authorize('users.privilege.assign');
     if (!input.cells.length) return { message: 'Nothing changed.' };
-    for (const cell of input.cells) {
+    await this.access.ensureFresh();
+    const cells: Cell[] = input.cells.map((cell) => ({ ...cell, role: this.roleId(cell.role) }));
+    for (const cell of cells) {
       const row = this.existing(cell.key);
       if (!cell.level && cell.role === 'system-admin' && row.locked) {
         throw new RuleException(
@@ -190,7 +186,7 @@ export class PrivilegesService {
     await this.db.$transaction(async (tx) => {
       await lockKey(tx, 'privileges');
       const next = new Map<string, AccessMap>();
-      for (const cell of input.cells) {
+      for (const cell of cells) {
         const current = next.get(cell.key) ?? { ...this.existing(cell.key).assigned };
         const from = current[cell.role] ?? '';
         if (from === cell.level) continue;
@@ -322,6 +318,12 @@ export class PrivilegesService {
     const row = this.access.privilegeRow(key);
     if (!row) throw RuleException.notFound('This privilege no longer exists.');
     return row;
+  }
+
+  /** A role as it applies now (one of the published matrix or one created in DCS). */
+  private roleId(id: string): RoleId {
+    if (!this.access.hasRole(id)) throw RuleException.notFound(`Unknown role "${id}".`);
+    return id;
   }
 
   private async change(

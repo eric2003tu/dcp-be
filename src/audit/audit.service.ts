@@ -86,7 +86,12 @@ export class AuditService {
   }
 
   /** Audited actions on the given records, newest first, keyed by record id. */
-  async historyFor(ids: string[], scope: 'all' | string[]): Promise<Record<string, AuditEventView[]>> {
+  async historyFor(
+    ids: string[],
+    scope: 'all' | string[],
+    /** Leaves out events the reader may not see (e.g. who voted in an election). */
+    visible: (row: { action: string; module: string; recordId: string | null; actorId: string | null }) => boolean = () => true,
+  ): Promise<Record<string, AuditEventView[]>> {
     if (!ids.length) return {};
     const rows = await this.db.auditEvent.findMany({
       where: {
@@ -99,7 +104,7 @@ export class AuditService {
       take: 2000,
     });
     const history: Record<string, AuditEventView[]> = {};
-    for (const row of rows) (history[row.recordId!] ??= []).push(toAuditView(row));
+    for (const row of rows) if (visible(row)) (history[row.recordId!] ??= []).push(toAuditView(row));
     return history;
   }
 }

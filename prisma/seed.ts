@@ -7,9 +7,11 @@
  *   cooperatives, one account per role with password Demo@2026, members,
  *   share capital, governance, production, finance, assets and compliance
  *   records), so every page has something to show.
- * - In production: one System Administrator from ADMIN_EMAIL / ADMIN_PASSWORD.
+ * - In production: the first System Administrator (`FIRST_ADMIN` below), who
+ *   opens every other account.
  *
- * Runs only on an empty database: `npx prisma migrate reset` empties it first.
+ * Runs only on an empty database: `npm run db:wipe` (backs up, then empties
+ * it) or `npx prisma migrate reset` first.
  */
 import 'dotenv/config';
 import 'reflect-metadata';
@@ -19,6 +21,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PasswordHasher } from '@nestjs/authentication';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { ROLE_IDS, type RoleId } from '../src/access/roles.js';
+import { passwordProblem } from '../src/profile/dto/profile.dto.js';
 import { createPool } from '../src/database/prisma.service.js';
 
 const db = new PrismaClient({ adapter: new PrismaPg(createPool(process.env.DATABASE_URL!)) });
@@ -82,6 +85,7 @@ async function reference() {
 
   const installed = { updatedBy: 'Installation', updatedAt: new Date('2025-01-10T08:00:00.000Z') };
   await db.governanceRules.create({
+    select: { id: true },
     data: { id: 1, termYears: 5, maxConsecutiveTerms: 2, termUpdatedBy: 'Installation', termUpdatedAt: installed.updatedAt },
   });
   await db.leaderCriterion.createMany({
@@ -96,23 +100,41 @@ async function reference() {
 
 // ── Production install: one System Administrator ───────────────────────
 
+/**
+ * The first System Administrator of the production install: they open every
+ * other account. ADMIN_NAME and ADMIN_EMAIL can name someone else for another
+ * install. The password is never kept in code or in a file: give it as
+ * ADMIN_PASSWORD on the command line when seeding. It is a first password
+ * only: the administrator must choose their own at first sign-in.
+ */
+export const FIRST_ADMIN = { name: 'Eric TUYISHIME', email: 'erictuyishime574@gmail.com' } as const;
+
 async function administrator(hasher: PasswordHasher) {
-  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD;
-  if (!email || !password || password.length < 12) {
-    throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD (12+ characters) to seed the System Administrator.');
+  const name = process.env.ADMIN_NAME?.trim() || FIRST_ADMIN.name;
+  const email = (process.env.ADMIN_EMAIL?.trim() || FIRST_ADMIN.email).toLowerCase();
+  const password = process.env.ADMIN_PASSWORD ?? '';
+  if (password.length < 8) {
+    throw new Error('Give the first password of the System Administrator as ADMIN_PASSWORD (8+ characters) when seeding.');
   }
-  await db.account.create({
+  const problem = passwordProblem(password);
+  if (problem) {
+    console.warn(
+      `The first password lacks: ${problem.toLowerCase()}. It works for the first sign-in only; the administrator then chooses one that meets every rule.`,
+    );
+  }
+  const account = await db.account.create({
     data: {
       username: email.split('@')[0]!,
-      name: process.env.ADMIN_NAME?.trim() || 'System Administrator',
+      name,
       email,
       role: 'system-admin',
       unit: 'Rwanda Cooperative Agency',
       passwordHash: await hasher.hash(password),
       mustChangePassword: true,
     },
+    select: { username: true, email: true },
   });
+  console.log(`System Administrator: ${name} <${account.email}>, username ${account.username}.`);
 }
 
 // ── Demonstration data ─────────────────────────────────────────────────
@@ -381,9 +403,13 @@ async function governance(d: Demo) {
         type,
         positions,
         votingDay: date(str(row['date'])),
-        status: closed ? 'Closed' : 'Planning',
+        // Past elections: voting closed and the results were published.
+        status: closed ? 'Results published' : 'Planning',
         eligible: n(row['eligible']),
         publishedBy: closed ? p['chair']! : '',
+        ...(closed
+          ? { closedBy: p['chair']!, resultsPublishedBy: p['chair']!, resultsPublishedAt: date(str(row['date'])) }
+          : {}),
         candidates: {
           create: results.map((result, index) => ({
             id: `${id}-C${index + 1}`,

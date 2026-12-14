@@ -35,7 +35,8 @@ export class GovernanceDashboardService {
     const genderOf = new Map(members.map((m) => [`${m.cooperativeId}/${m.name}`, m.gender]));
 
     // ── Elections ──
-    const held = elections.filter((e) => e.status === 'Voting' || e.status === 'Closed');
+    const counted = (status: string) => status === 'Closed' || status === 'Results published';
+    const held = elections.filter((e) => e.status === 'Voting' || counted(e.status));
     let eligible = 0;
     const voted = { total: 0, male: 0, female: 0, unknown: 0 };
     for (const election of held) {
@@ -51,8 +52,9 @@ export class GovernanceDashboardService {
       }
     }
     voted.unknown = Math.max(0, voted.total - voted.male - voted.female);
+    // Only results released to members (Closed polls are still being checked).
     const results = elections
-      .filter((e) => e.status === 'Closed')
+      .filter((e) => e.status === 'Results published')
       .flatMap((e) =>
         electionResults(e)
           .filter((r) => r.candidates.length > 0)
@@ -85,7 +87,7 @@ export class GovernanceDashboardService {
     const terms = cooperatives
       .map((coop) => {
         const last = elections
-          .filter((e) => e.cooperativeId === coop.id && e.status === 'Closed' && e.type === 'Board of Directors')
+          .filter((e) => e.cooperativeId === coop.id && counted(e.status) && e.type === 'Board of Directors')
           .map((e) => day(e.votingDay))
           .sort()
           .at(-1);
@@ -100,7 +102,7 @@ export class GovernanceDashboardService {
       elections: {
         count: elections.length,
         held: held.length,
-        upcoming: elections.filter((e) => e.status !== 'Closed' && day(e.votingDay) >= now).length,
+        upcoming: elections.filter((e) => !counted(e.status) && day(e.votingDay) >= now).length,
         eligible,
         voted,
         results,

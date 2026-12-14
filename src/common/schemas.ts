@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import { ROLE_ID_PATTERN } from '../access/roles.js';
+
+/**
+ * A role id: one of the 18 of the published matrix or one created in DCS
+ * (`custom-…`). Roles can be created at any time, so the services check that
+ * it exists (`AccessService.hasRole`).
+ */
+export const roleIdSchema = z.string().trim().max(64).regex(ROLE_ID_PATTERN, 'Choose a role.');
 
 /** YYYY-MM-DD. */
 export const isoDay = z.iso.date();

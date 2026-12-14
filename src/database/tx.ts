@@ -18,6 +18,7 @@ const LOCKABLE = {
   Member: 'id',
   ShareOffer: 'id',
   SharePayment: 'id',
+  SharePayout: 'id',
   Cooperative: 'id',
   BankAccount: 'id',
   Transaction: 'id',

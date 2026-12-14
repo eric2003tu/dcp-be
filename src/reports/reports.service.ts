@@ -90,9 +90,10 @@ export class ReportsService {
         load: async () =>
           (await this.elections.list()).map((e) => ({
             ...e,
+            // Counts only once the results are published.
             results: e.candidates
-              .filter((c) => c.status !== 'Replaced')
-              .map((c) => `${c.position}: ${c.name} (${c.votes})`)
+              .filter((c) => ['Proposed', 'Approved', 'Claim'].includes(c.status))
+              .map((c) => (e.status === 'Results published' ? `${c.position}: ${c.name} (${c.votes})` : `${c.position}: ${c.name}`))
               .join('; '),
           })) as unknown as Row[],
       },

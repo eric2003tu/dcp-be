@@ -2,9 +2,8 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Permission } from '../access/permission.decorator.js';
-import { ROLE_IDS } from '../access/roles.js';
 import { ApiErrors, ApiResult } from '../common/swagger.js';
-import { messageSchema } from '../common/schemas.js';
+import { messageSchema, roleIdSchema } from '../common/schemas.js';
 import {
   AssignCellsDto,
   AssignPrivilegeDto,
@@ -71,7 +70,7 @@ export class PrivilegesController {
   @ApiOperation({ summary: "Save one role's privileges in one go" })
   @ApiResult(messageSchema)
   assignRole(
-    @Param('role', { schema: z.enum(ROLE_IDS) }) role: (typeof ROLE_IDS)[number],
+    @Param('role', { schema: roleIdSchema }) role: string,
     @Body({ schema: AssignRolePrivilegesDto }) body: AssignRolePrivilegesDto,
   ) {
     return this.privileges.assignRole(role, body.changes);

@@ -3,6 +3,7 @@ import { APP_FILTER } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AuthorizationModule } from '@nestjs/authorization';
+import { ScheduleModule } from '@nestjs/schedule';
 import { validateEnv, type Env } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HttpExceptionFilter } from './common/http-exception.filter.js';
@@ -29,6 +30,9 @@ import { ReportsModule } from './reports/reports.module.js';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
+    // Scheduled jobs (overdue shares, election voting windows). Each job is
+    // idempotent and also runs at start-up, since a sleeping instance misses ticks.
+    ScheduleModule.forRoot(),
     DatabaseModule,
     // Order matters: authentication's guard sets the user, the throttler
     // counts per user, then authorization checks the matrix.

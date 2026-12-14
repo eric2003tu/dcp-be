@@ -7,6 +7,7 @@ import { ActorService } from '../access/actor.service.js';
 import { SESSION_IDLE_TIMEOUT_MS } from '../access/permissions.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { iso } from '../common/dates.js';
+import { SecuritySettingsService } from '../security/security-settings.service.js';
 import type { AccountDto, AccountNoticeDto, SessionDto } from '../auth/dto/auth.dto.js';
 
 type AccountRow = {
@@ -24,6 +25,7 @@ type AccountRow = {
   createdAt: Date;
   lastLoginAt: Date | null;
   mustChangePassword: boolean;
+  photoFileId?: string | null;
 };
 
 export type NoticeInput = {
@@ -42,6 +44,7 @@ export class AccountsService {
     private readonly db: PrismaService,
     private readonly access: AccessService,
     private readonly actors: ActorService,
+    private readonly security: SecuritySettingsService,
   ) {}
 
   /** Username from an email address: the part before "@". */
@@ -70,6 +73,7 @@ export class AccountsService {
       createdAt: iso(row.createdAt),
       lastLoginAt: iso(row.lastLoginAt),
       mustChangePassword: row.mustChangePassword,
+      photoFileId: row.photoFileId ?? '',
     };
   }
 
@@ -104,23 +108,29 @@ export class AccountsService {
   /** Everything the frontend needs about the signed-in person. */
   async session(user: AuthUser): Promise<SessionDto> {
     await this.access.ensureFresh();
-    const [row, cooperative, notices, scope] = await Promise.all([
+    const [row, cooperative, notices, scope, security] = await Promise.all([
       this.db.account.findUniqueOrThrow({ where: { id: user.id } }),
       user.cooperativeId
         ? this.db.cooperative.findUnique({ where: { id: user.cooperativeId }, select: { id: true, name: true } })
         : Promise.resolve(null),
       this.notices(user.id),
       this.actors.scopeOf(user),
+      this.security.get(),
     ]);
     return {
       account: this.toDto(row),
       role: this.access.role(user.role),
+      roles: this.access.roles(),
       cooperative,
       permissions: this.access.granted(user.role),
       scope,
       notices,
       privilegeNotices: this.access.privilegeNoticesFor(user.role),
       idleTimeoutMs: SESSION_IDLE_TIMEOUT_MS,
+      security: {
+        approvalCodes: security.approvalCodes,
+        signInCode: security.signInCodeRoles.includes(user.role),
+      },
     };
   }
 }
