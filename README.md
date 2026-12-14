@@ -60,7 +60,7 @@ NODE_ENV=production ADMIN_PASSWORD='<first password>' npm run db:seed
 
 ## How it works
 
-**Signing in.** `POST /api/auth/sign-in` with `{ login, password }` (username or email) returns `accessToken` (15 minutes), `refreshToken` and `session` (the account, role, permissions with their matrix level, data scope and notifications). Send `Authorization: Bearer <accessToken>`. Before it expires, `POST /api/auth/refresh` with the refresh token returns a new pair. Each refresh token works once, and reusing one signs out every device of that sign-in. A refresh token unused for 3 hours expires, which is the matrix's 3-hour idle timeout. `GET /api/auth/me` returns the session again.
+**Signing in.** `POST /api/auth/sign-in` with `{ login, password }` (username or email) returns `accessToken` (15 minutes), `refreshToken` and `session` (the account, role, permissions with their matrix level, data scope and notifications). Send `Authorization: Bearer <accessToken>`. Before it expires, `POST /api/auth/refresh` with the refresh token returns a new pair. Each refresh token works once, and reusing one signs out every device of that sign-in. A refresh token unused for 7 days expires, and the session has a 30-day absolute lifetime. `GET /api/auth/me` returns the session again.
 
 **Permissions.** `src/access/permissions.ts` is the user matrix (the PDF plus the project owner's changes), shared with the frontend. Every route declares the activities it needs with `@Permission(...)`; Swagger lists them under `x-permissions`. The services then apply:
 

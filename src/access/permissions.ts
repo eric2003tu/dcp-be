@@ -1085,5 +1085,5 @@ export const LOCKED_PRIVILEGES = new Set([
   "users.security.set",
 ]);
 
-/** Session timeout from the matrix: sign out after 3 hours without activity. */
-export const SESSION_IDLE_TIMEOUT_MS = 3 * 60 * 60 * 1000;
+/** Session inactivity timeout returned to the frontend (7 days). */
+export const SESSION_IDLE_TIMEOUT_MS = 7 * 24 * 60 * 60 * 1000;

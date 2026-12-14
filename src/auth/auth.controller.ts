@@ -38,7 +38,7 @@ export class AuthController {
   @ApiOperation({
     summary: 'Sign in with a username or email and a password',
     description:
-      'There is no public sign-up: accounts are opened by the role above in the access chain. Returns a short-lived access token (send it as `Authorization: Bearer …`) and a refresh token that keeps the session for up to 3 hours without activity. For the roles the System Administrator chose (Security settings), a right password answers `mfaRequired: true` instead and emails a 6-digit code: finish with `POST /auth/sign-in/verify`. Posting the password again sends a new code (3 per 10 minutes).',
+      'There is no public sign-up: accounts are opened by the role above in the access chain. Returns a short-lived access token (send it as `Authorization: Bearer …`) and a refresh token that keeps the session for up to 7 days without activity, with a 30-day absolute lifetime. For the roles the System Administrator chose (Security settings), a right password answers `mfaRequired: true` instead and emails a 6-digit code: finish with `POST /auth/sign-in/verify`. Posting the password again sends a new code (3 per 10 minutes).',
   })
   @ApiResult(z.union([SignInResultDto, CodeSentDto]), { description: 'Signed in, or (`mfaRequired`) a code was emailed' })
   signIn(@Body({ schema: SignInDto }) body: SignInDto) {

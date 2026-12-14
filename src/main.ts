@@ -52,6 +52,9 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap');
 
   logger.log(`DCS API running at: http://localhost:${port}/api`);
+  logger.log(
+    `Token lifetimes: access ${config.get('ACCESS_TOKEN_TTL', { infer: true })}, refresh idle ${config.get('SESSION_IDLE_TTL', { infer: true })}, absolute ${config.get('SESSION_ABSOLUTE_TTL', { infer: true })}`,
+  );
   logger.log(`Swagger documentation available at: http://localhost:${port}/docs`);
 }
 

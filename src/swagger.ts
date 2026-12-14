@@ -50,7 +50,7 @@ function addExamples(document: OpenAPIObject) {
 const DESCRIPTION = `
 API of the Digital Cooperative System (DCS) of the Rwanda Cooperative Agency.
 
-**Signing in.** \`POST /api/auth/sign-in\` returns an access token and a refresh token. Click **Authorize** and paste the access token. Access tokens last 15 minutes; \`POST /api/auth/refresh\` renews them. A session ends after 3 hours without activity, as the user matrix requires.
+**Signing in.** \`POST /api/auth/sign-in\` returns an access token and a refresh token. Click **Authorize** and paste the access token. Access tokens last 15 minutes; \`POST /api/auth/refresh\` renews them. A session ends after 7 days without activity or at its 30-day absolute lifetime.
 
 **Permissions.** Every route lists the matrix activities it needs under \`x-permissions\` (any one of them is enough). Access levels (own records, all records, in the leader's absence…) and the role's data scope (own cooperative, sector, district, nationwide) are applied by the services.
 

@@ -22,13 +22,10 @@ export const envSchema = z.object({
     .refine((value) => Buffer.byteLength(value) >= 32, 'JWT_SECRET needs at least 32 bytes'),
   /** Access tokens are short-lived; the refresh token keeps the session. */
   ACCESS_TOKEN_TTL: z.string().default('15m'),
-  /**
-   * The matrix signs people out after 3 hours without activity: a refresh
-   * token unused for this long expires.
-   */
-  SESSION_IDLE_TTL: z.string().default('3h'),
+  /** A refresh token unused for this long expires. */
+  SESSION_IDLE_TTL: z.string().default('7d'),
   /** A session can never last longer than this, however active. */
-  SESSION_ABSOLUTE_TTL: z.string().default('12h'),
+  SESSION_ABSOLUTE_TTL: z.string().default('30d'),
   /**
    * Browser origins allowed to call the API (comma-separated), on top of
    * DEPLOYED_FRONTEND, which is always allowed.
