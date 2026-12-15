@@ -2,7 +2,7 @@
  * Seeds the database.
  *
  * - Always: the national reference data (11 clusters, 181 value chains with
- *   ISIC codes, seasons, governance rules).
+ *   ISIC codes, seasons, governance rules), and the CMIS sandbox (`seed-cmis.ts`).
  * - Outside production: the demonstration data of the frontend (5
  *   cooperatives, one account per role with password Demo@2026, members,
  *   share capital, governance, production, finance, assets and compliance
@@ -22,6 +22,7 @@ import { PasswordHasher } from '@nestjs/authentication';
 import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { ROLE_IDS, type RoleId } from '../src/access/roles.js';
 import { passwordProblem } from '../src/profile/dto/profile.dto.js';
+import { seedCmisSandbox } from './seed-cmis.js';
 import { createPool } from '../src/database/prisma.service.js';
 
 const db = new PrismaClient({ adapter: new PrismaPg(createPool(process.env.DATABASE_URL!)) });
@@ -855,6 +856,8 @@ async function main() {
   const hasher = new PasswordHasher();
   await reference();
   console.log('Seeded the reference data (clusters, value chains, seasons, governance rules).');
+  const sandbox = await seedCmisSandbox(db);
+  console.log(`Seeded the CMIS sandbox: ${sandbox.cooperatives} cooperatives, ${sandbox.people} people.`);
   if (production) {
     await administrator(hasher);
     console.log('Seeded the System Administrator.');

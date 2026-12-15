@@ -54,6 +54,33 @@ export class CooperativesController {
     return this.cooperatives.cmisInfo();
   }
 
+  @Get('cmis/registry')
+  @Permission('cooperatives.cmis.retrieve')
+  @ApiOperation({ summary: 'List the CMIS registry available to the configured development sandbox' })
+  @ApiResult(z.array(z.object({
+    cooperative: z.record(z.string(), z.unknown()), memberCount: z.number(), peopleCount: z.number(),
+    synced: z.boolean(), syncedAt: z.string().nullable(), accountCount: z.number(),
+  })))
+  cmisRegistry() {
+    return this.cooperatives.cmisRegistry();
+  }
+
+  @Post('cmis/sync-all')
+  @HttpCode(200)
+  @Permission('cooperatives.cmis.register')
+  @ApiOperation({ summary: 'Sync all CMIS cooperatives, members and accounts (development sandbox)' })
+  syncAllCmis() {
+    return this.cooperatives.syncAllCmis();
+  }
+
+  @Post('cmis/sync')
+  @HttpCode(200)
+  @Permission('cooperatives.cmis.register')
+  @ApiOperation({ summary: 'Sync one CMIS cooperative, members and accounts (development sandbox)' })
+  syncCmis(@Body({ schema: CmisLookupQueryDto }) body: CmisLookupQueryDto) {
+    return this.cooperatives.syncCmis(body.query);
+  }
+
   @Get('cmis/lookup')
   @Permission('cooperatives.cmis.retrieve')
   @ApiOperation({ summary: 'Retrieve a cooperative from CMIS by Application Ref. No. or TIN and verify it' })

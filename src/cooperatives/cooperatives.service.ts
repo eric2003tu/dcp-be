@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { TokenService } from '@nestjs/authentication';
+import { PasswordHasher } from '@nestjs/authentication';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service.js';
 import { lockRow } from '../database/tx.js';
 import { ActorService } from '../access/actor.service.js';
@@ -28,6 +30,12 @@ const titleCase = (value: string) =>
 export const memberPrefixFor = (name: string) =>
   (name.replace(/[^A-Za-z]/g, '').slice(0, 3) || 'COO').toUpperCase();
 
+/** Keeps membership numbers globally unique when CMIS cooperatives share initials. */
+const cmisMemberPrefixFor = (name: string, ref: string) => {
+  const referenceCode = /^RCA\/(\d{4})\//i.exec(ref)?.[1] ?? ref.replace(/[^a-z0-9]/gi, '').slice(-4).toUpperCase();
+  return `${memberPrefixFor(name)}${referenceCode}`;
+};
+
 @Injectable()
 export class CooperativesService {
   constructor(
@@ -37,6 +45,7 @@ export class CooperativesService {
     private readonly cmis: CmisClient,
     private readonly tokens: TokenService,
     private readonly notifier: Notifier,
+    private readonly hasher: PasswordHasher,
   ) {}
 
   toDto(row: Cooperative): CooperativeDto {
@@ -92,8 +101,198 @@ export class CooperativesService {
     }));
   }
 
-  cmisInfo() {
-    return { demo: this.cmis.isDemo(), references: this.cmis.isDemo() ? this.cmis.demoReferences() : [] };
+  async cmisInfo() {
+    return { demo: this.cmis.isDemo(), references: await this.cmis.demoReferences() };
+  }
+
+  /** Seeded CMIS registry, with DCS sync status for the import screen. */
+  async cmisRegistry() {
+    await this.actors.authorize('cooperatives.cmis.retrieve');
+    const entries = await this.cmis.registry();
+    const registered = await this.db.cooperative.findMany({
+      where: { ref: { in: entries.map((entry) => entry.cooperative.applicationRefNo ?? '') } },
+      select: { ref: true, cmisSyncedAt: true, _count: { select: { accounts: true } } },
+    });
+    const byRef = new Map(registered.map((row) => [row.ref, row]));
+    return entries.map(({ cooperative, people }) => {
+      const saved = byRef.get(cooperative.applicationRefNo ?? null);
+      return {
+        cooperative,
+        memberCount: people.filter((person) => person.isMember).length,
+        peopleCount: people.length,
+        synced: Boolean(saved?.cmisSyncedAt),
+        syncedAt: saved?.cmisSyncedAt?.toISOString() ?? null,
+        accountCount: saved?._count.accounts ?? 0,
+      };
+    });
+  }
+
+  /** Sync one sandbox cooperative and its people; safe to repeat. */
+  async syncCmis(query: string) {
+    const actor = await this.actors.authorize('cooperatives.cmis.register');
+    const item = (await this.cmis.registry()).find(({ cooperative }) =>
+      cooperative.applicationRefNo?.replace(/\s/g, '').toUpperCase() === query.replace(/\s/g, '').toUpperCase(),
+    );
+    if (!item) throw RuleException.notFound('CMIS has no cooperative with that Application Ref. No.');
+    return this.syncCmisItem(actor, item);
+  }
+
+  /** Sync every cooperative independently and return a result for each row. */
+  async syncAllCmis() {
+    const actor = await this.actors.authorize('cooperatives.cmis.register');
+    const entries = await this.cmis.registry();
+    const results = [];
+    for (const item of entries) {
+      try {
+        results.push({ ref: item.cooperative.applicationRefNo, ...(await this.syncCmisItem(actor, item)) });
+      } catch (error) {
+        results.push({ ref: item.cooperative.applicationRefNo, status: 'failed', message: error instanceof Error ? error.message : 'Sync failed.' });
+      }
+    }
+    return { total: results.length, synced: results.filter((row) => row.status === 'synced').length, failed: results.filter((row) => row.status === 'failed').length, results };
+  }
+
+  private async syncCmisItem(actor: Awaited<ReturnType<ActorService['authorize']>>, item: Awaited<ReturnType<CmisClient['registry']>>[number]) {
+    const cmis = item.cooperative;
+    const existing = await this.db.cooperative.findFirst({ where: { OR: [{ ref: cmis.applicationRefNo ?? '' }, ...(cmis.tinNo ? [{ tinNo: cmis.tinNo }] : [])] } });
+    const checks = verifyCmisRecord(cmis, existing ? [] : (await this.db.cooperative.findMany({ select: { ref: true, tinNo: true, name: true } })).map((row) => ({ applicationRefNo: row.ref ?? '', tinNo: row.tinNo, name: row.name })));
+    const failures = checks.filter((check) => check.status === 'fail' && check.id !== 'duplicate');
+    if (failures.length) throw new Error(`CMIS data needs correction: ${failures.map((check) => check.label).join(', ')}.`);
+
+    const name = titleCase(cmis.name ?? cmis.applicationRefNo ?? 'Cooperative');
+    const base = (cmis.name ?? cmis.applicationRefNo ?? 'cooperative').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cooperative';
+    const memberPrefix = cmisMemberPrefixFor(name, cmis.applicationRefNo ?? '');
+    let id = existing?.id;
+    if (!id) {
+      id = base;
+      for (let suffix = 2; await this.db.cooperative.findUnique({ where: { id }, select: { id: true } }); suffix++) id = `${base}-${suffix}`;
+    }
+    const cooperativeData = {
+      name,
+      sector: titleCase(cmis.sector ?? existing?.sector ?? ''),
+      district: titleCase(cmis.district ?? existing?.district ?? ''),
+      province: cmis.province ?? existing?.province ?? '',
+      ref: cmis.applicationRefNo,
+      tinNo: cmis.tinNo,
+      memberPrefix,
+      cmis: cmis as unknown as Prisma.InputJsonValue,
+      source: 'Imported from CMIS',
+    };
+    const coop = existing
+      ? await this.db.cooperative.update({ where: { id: existing.id }, data: cooperativeData })
+      : await this.db.cooperative.create({ data: {
+          id, ...cooperativeData,
+          ...(cmis.shareValue !== null ? { shareValue: cmis.shareValue } : {}), registeredAt: new Date(),
+          registeredById: actor.id, acceptedWarnings: checks.filter((check) => check.status === 'warning').map((check) => check.label),
+        } });
+
+    // Read existing identities in batches and prepare expensive password hashes
+    // before opening a transaction. This keeps Neon round trips out of the
+    // transaction and prevents large cooperatives from timing out.
+    const memberPeople = item.people.filter((person) => person.isMember);
+    const peopleWithRoles = item.people.flatMap((person) => {
+      const role = cmisRole(person.role, person.isMember);
+      if (!role) return [];
+      return [{ person, role, fullName: `${person.firstName} ${person.lastName}`.trim(), email: person.email?.trim().toLowerCase() || `${person.nationalId}@cmis.test` }];
+    });
+    const [existingMembers, existingAccounts] = await Promise.all([
+      memberPeople.length ? this.db.member.findMany({ where: { nationalId: { in: memberPeople.map((person) => person.nationalId) } } }) : [],
+      peopleWithRoles.length ? this.db.account.findMany({
+        where: { OR: [
+          { email: { in: peopleWithRoles.map(({ email }) => email) } },
+          { username: { in: peopleWithRoles.map(({ person }) => person.nationalId) } },
+        ] },
+        select: { email: true, username: true },
+      }) : [],
+    ]);
+    const memberByNationalId = new Map(existingMembers.map((member) => [member.nationalId, member]));
+    const now = new Date();
+    const membersToCreate: Omit<Prisma.MemberCreateManyInput, 'id'>[] = [];
+    const membersToUpdate: { id: string; data: Prisma.MemberUpdateManyMutationInput }[] = [];
+    for (const person of memberPeople) {
+      const fullName = `${person.firstName} ${person.lastName}`.trim();
+      const current = memberByNationalId.get(person.nationalId);
+      if (!current) {
+        membersToCreate.push({
+          cooperativeId: coop.id, createdBy: actor.name, updatedBy: actor.name, createdAt: now, updatedAt: now,
+          source: 'Imported from CMIS', name: fullName, nationalId: person.nationalId, gender: person.gender,
+          birthYear: person.birthYear, phone: person.phone, joined: person.joinedDate ? new Date(`${person.joinedDate}T00:00:00.000Z`) : now,
+          shares: person.shares, nida: 'Pending NIDA', status: 'Active',
+        });
+      } else if (current.cooperativeId === coop.id && current.source === 'Imported from CMIS') {
+        const changed = current.name !== fullName || current.gender !== person.gender || current.birthYear !== person.birthYear || current.phone !== person.phone || current.shares !== person.shares;
+        if (changed) membersToUpdate.push({ id: current.id, data: {
+          name: fullName, gender: person.gender, birthYear: person.birthYear, phone: person.phone,
+          shares: person.shares, updatedBy: actor.name,
+          ...(person.joinedDate ? { joined: new Date(`${person.joinedDate}T00:00:00.000Z`) } : {}),
+        } });
+      }
+    }
+    const existingEmails = new Set(existingAccounts.map((account) => account.email.toLowerCase()));
+    const existingUsernames = new Set(existingAccounts.map((account) => account.username.toLowerCase()));
+    const accountInputs = peopleWithRoles.filter(({ person, email }) => {
+      const username = person.nationalId.toLowerCase();
+      if (existingEmails.has(email) || existingUsernames.has(username)) return false;
+      existingEmails.add(email);
+      existingUsernames.add(username);
+      return true;
+    });
+    const accountWithCredentials = await Promise.all(accountInputs.map(async ({ person, role, fullName, email }) => {
+      const username = person.nationalId;
+      const password = `Dcs-${randomBytes(6).toString('hex')}`;
+      return {
+        account: {
+          id: randomUUID(), username, name: fullName, email, phone: person.phone, role,
+          cooperativeId: coop.id, unit: coop.name, status: 'Active', statusReason: '', createdById: actor.id,
+          createdAt: now, passwordHash: await this.hasher.hash(password), mustChangePassword: true,
+        } satisfies Prisma.AccountCreateManyInput,
+        notice: {
+          id: randomUUID(), accountId: '', at: now, kind: 'credentials', title: 'Your DCS account was opened',
+          detail: `${actor.name} opened your account as ${role}. Sign in with username ${username} and the temporary password sent to your email, then choose your own password.`,
+        },
+        recipient: { name: fullName, email, username, role, password },
+      };
+    }));
+
+    const notices = accountWithCredentials.map(({ notice, account }) => ({ ...notice, accountId: account.id }));
+    const membersUpdated = membersToUpdate.length;
+    const accountsCreated = accountWithCredentials.length;
+    await this.db.$transaction(async (tx) => {
+      if (membersToCreate.length) {
+        const rows = await tx.$queryRaw<{ value: number }[]>`
+          INSERT INTO "Counter" ("key", "value") VALUES (${`member:${coop.memberPrefix}`}, ${membersToCreate.length})
+          ON CONFLICT ("key") DO UPDATE SET "value" = "Counter"."value" + ${membersToCreate.length}
+          RETURNING "value"`;
+        const lastNumber = Number(rows[0]!.value);
+        const firstNumber = lastNumber - membersToCreate.length + 1;
+        await tx.member.createMany({ data: membersToCreate.map((member, index) => ({
+          ...member,
+          id: `${coop.memberPrefix}-${String(firstNumber + index).padStart(4, '0')}`,
+        })) });
+      }
+      for (const update of membersToUpdate) await tx.member.updateMany({ where: { id: update.id, cooperativeId: coop.id }, data: update.data });
+      if (accountsCreated) {
+        await tx.account.createMany({ data: accountWithCredentials.map(({ account }) => account) });
+        await tx.accountNotice.createMany({ data: notices });
+      }
+      await tx.cooperative.update({ where: { id: coop.id }, data: { cmisSyncedAt: now, cmisSyncedBy: actor.name } });
+      await tx.auditEvent.create({ data: {
+        actor: actor.name, actorId: actor.id, role: actor.roleShortName,
+        action: `Synced ${name} and its CMIS people`, module: MODULE, result: 'Completed',
+        recordId: coop.id, cooperativeId: coop.id,
+        detail: `${membersToCreate.length} members created, ${membersUpdated} updated and ${accountsCreated} accounts created.`,
+      } });
+    }, { maxWait: 15_000, timeout: 60_000 });
+    for (const { recipient } of accountWithCredentials) {
+      this.notifier.accountOpened({ name: recipient.name, email: recipient.email }, {
+        username: recipient.username, role: recipient.role, openedBy: actor.name, temporaryPassword: recipient.password,
+      });
+    }
+    return {
+      status: 'synced' as const, id: coop.id, name: coop.name, membersCreated: membersToCreate.length,
+      membersUpdated, accountsCreated,
+      message: `${coop.name} synced; ${membersToCreate.length} members created, ${membersUpdated} updated and ${accountsCreated} accounts created.`,
+    };
   }
 
   /** Retrieves the CMIS record for an Application Ref. No. or TIN and verifies it. */
@@ -439,4 +638,24 @@ export class CooperativesService {
     if (issues.some((issue) => issue.level === 'risk')) return 'At risk';
     return issues.length ? 'Follow up' : 'Good';
   }
+}
+
+/** Maps CMIS job titles to the existing cooperative role matrix. */
+function cmisRole(title: string, isMember: boolean): string | null {
+  const normalized = title.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  const isBoard = normalized.includes('board') || normalized.includes('bod');
+  const isSupervisory = normalized.includes('supervisory') || normalized.split(' ').includes('sc');
+  const chairRole = normalized.includes('chair');
+  if (chairRole && isBoard) return normalized.includes('vice') ? 'bod-vice-chairperson' : 'bod-chairperson';
+  if (normalized.includes('secretary') && isBoard) return 'bod-secretary';
+  if ((normalized.includes('advisor') || normalized.includes('adviser')) && isBoard) return 'bod-advisor';
+  if (chairRole && isSupervisory) return normalized.includes('vice') ? 'sc-vice-chairperson' : 'sc-chairperson';
+  if (normalized.includes('secretary') && isSupervisory) return 'sc-secretary';
+  if (normalized.includes('manager')) return 'manager';
+  if (normalized.includes('accountant')) return 'accountant';
+  if (normalized.includes('cashier')) return 'cashier';
+  if (normalized.includes('veterinary')) return 'veterinary';
+  if (normalized.includes('agronomist')) return 'agronomist';
+  if (normalized.includes('logistics')) return 'logistics';
+  return isMember ? 'member' : null;
 }

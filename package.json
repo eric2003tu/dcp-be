@@ -13,6 +13,7 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:cmis": "tsx prisma/seed-cmis.ts",
     "db:wipe": "tsx prisma/wipe.ts",
     "db:reset": "prisma migrate reset",
     "db:studio": "prisma studio",

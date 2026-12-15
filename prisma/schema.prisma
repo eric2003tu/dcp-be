@@ -50,6 +50,9 @@ model Cooperative {
   cmis             Json?
   registeredAt     DateTime?
   registeredById   String?
+  /// Last synchronisation with CMIS: record, member register and accounts.
+  cmisSyncedAt     DateTime?
+  cmisSyncedBy     String    @default("")
   acceptedWarnings String[]  @default([])
   source           String    @default("Entered in DCS")
   createdAt        DateTime  @default(now())
@@ -1291,4 +1294,84 @@ model CorrectiveAction {
 
   @@index([caseRef])
   @@index([cooperativeId, due])
+}
+
+// ── CMIS sandbox ────────────────────────────────────────────────────────
+// A stand-in for RCA's CMIS (Cooperative Management Information System) in
+// development. The /api/cmis-sandbox routes answer from these tables exactly
+// as the CMIS integration API does ("External API document for Cooperative
+// data Reporting", CSM Technologies). DCS itself reads them only through that
+// API, as it will read the real CMIS.
+
+/// A cooperative in the CMIS registry.
+model CmisCooperative {
+  /// CMIS registration id (`regId`).
+  regId                 Int          @id @default(autoincrement())
+  /// Application Ref. No., the registration number: RCA/NNNN/YYYY.
+  appRefNo              String       @unique
+  name                  String
+  tinNo                 String?
+  province              String
+  district              String
+  sector                String
+  cell                  String
+  village               String
+  cluster               String
+  valueChain            String
+  /// Financial | Non-financial
+  registrationType      String
+  cooperativeType       String
+  specialGroup          String?
+  appliedDate           DateTime?    @db.Date
+  /// Null while RCA has not approved the cooperative.
+  approvedDate          DateTime?    @db.Date
+  male                  Int
+  female                Int
+  totalMembers          Int
+  workingWithDisability Int
+  diaspora              Int
+  adults                Int
+  youth                 Int
+  shareValue            Decimal      @db.Decimal(18, 2)
+  numberOfShares        Int
+  totalShareCapital     Decimal      @db.Decimal(18, 2)
+  email                 String?
+  phone                 String?
+  updatedAt             DateTime     @updatedAt
+
+  people CmisMember[]
+}
+
+/// A person of a CMIS cooperative and their role in it.
+model CmisMember {
+  id          Int             @id @default(autoincrement())
+  regId       Int
+  cooperative CmisCooperative @relation(fields: [regId], references: [regId], onDelete: Cascade)
+  nationalId  String
+  firstName   String
+  lastName    String
+  /// Male | Female
+  gender      String
+  birthYear   Int
+  phone       String          @default("")
+  email       String?
+  /// The role as CMIS names it: "Chairperson of the Board of Directors", "Accountant", "Member"…
+  role        String
+  /// Holds shares (members, Board, Supervisory Committee); staff do not.
+  isMember    Boolean         @default(true)
+  shares      Int             @default(0)
+  joinedDate  DateTime?       @db.Date
+  disability  Boolean         @default(false)
+
+  @@unique([regId, nationalId])
+}
+
+/// Reports received by `saveCooperativeReportings`, kept as sent.
+model CmisReport {
+  id                 Int      @id @default(autoincrement())
+  coopRegistrationId String
+  report             Json
+  receivedAt         DateTime @default(now())
+
+  @@index([coopRegistrationId])
 }
