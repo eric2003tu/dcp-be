@@ -385,6 +385,8 @@ model MeetingResponseChange {
   reason    String   @default("")
   /// web | ussd | sms
   channel   String   @default("web")
+  /// Whether the person confirmed their member ID (POST /membership/verify-id) for this answer.
+  memberIdConfirmed Boolean @default(false)
   at        DateTime @default(now())
 
   @@index([meetingId, name])
@@ -842,20 +844,32 @@ model Plan {
   area          Float
   /// Target in kg.
   planned       Float
+  /// Open | Closed | Cancelled (plans saved before 2026-12 may still read
+  /// Pending validation, Validated or Returned until the close sweep opens them).
   status        String
   reviewedBy    String   @default("")
   reason        String   @default("")
+  /// Individual plans: the producer's member number (Member.id). '' on cooperative and older plans.
+  memberNumber  String   @default("")
+  /// Cooperative plans: the cooperative's registration reference, as entered.
+  cooperativeRef String  @default("")
+  /// Expected selling price, RWF per kg of the planned yield.
+  unitPrice     Decimal  @default(0) @db.Decimal(18, 2)
+  /// When the plan closed (its months ended, or closed early), and by whom ('DCS' when automatic).
+  closedAt      DateTime?
+  closedBy      String   @default("")
+  closeReason   String   @default("")
   /// Derived from the product and the catalogue when the plan is saved.
   cluster       String   @default("")
   cropCategory  String   @default("")
   /// The plan's own dates, within its season (null on plans made before them).
   start         DateTime? @db.Date
   end           DateTime? @db.Date
-  /// Member | Cooperative: whose land. Yield on cooperative land is not the member's to sell.
+  /// Member | Cooperative: the plan type (Individual | Cooperative in the API).
   landOwner     String   @default("Member")
-  /// [{ item, unit, qty, unitPrice, total, files: FileRef[] }]
+  /// Input costs: [{ name, cost, files: FileRef[] }] (older rows: { item, unit, qty, unitPrice, total, files }).
   inputs        Json     @default("[]")
-  /// [{ activity, people, days, dailyRate, total, files: FileRef[] }]
+  /// Activity costs: [{ name, cost, files: FileRef[] }] (older rows: { activity, people, days, dailyRate, total, files }).
   labour        Json     @default("[]")
   /// Fields of the plan's cluster (livestock, mining, trading…), by key.
   details       Json     @default("{}")
@@ -896,6 +910,8 @@ model Harvest {
   reservedCooperative Float     @default(0)
   reservedBy          String    @default("")
   reservedAt          DateTime?
+  /// Batches | Once: harvested in several batches, or all at once (which closes the plan's harvest).
+  mode                String    @default("Batches")
 
   @@index([cooperativeId, member])
   @@index([planId])
