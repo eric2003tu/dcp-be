@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { lockRow, nextRef, type Db, type Tx } from '../database/tx.js';
 import { ActorService } from '../access/actor.service.js';
@@ -317,11 +317,11 @@ export class MeetingsService {
 
   /**
    * An invitee accepts or declines, or changes their answer, until the
-   * meeting starts (server time, meeting time zone). People in the member
-   * register confirm their member ID first. Every answer is kept in the
-   * response history and gets a receipt; sending the same answer again
-   * records nothing new. Leaders may not answer an invitation they sent
-   * (matrix condition).
+   * meeting starts (server time, meeting time zone). An answer sent with a
+   * member ID confirmation (`verificationToken`) records it; a forged or
+   * expired one is refused. Every answer is kept in the response history and
+   * gets a receipt; sending the same answer again records nothing new.
+   * Leaders may not answer an invitation they sent (matrix condition).
    */
   async respond(id: string, input: RespondInvitationDto, now = new Date()) {
     const actor = await this.actors.authorize(
@@ -340,7 +340,7 @@ export class MeetingsService {
       }
       const invitee = item.invitees.find((entry) => entry.name === actor.name);
       if (!invitee) throw new RuleException('You are not invited to this meeting.');
-      await this.memberIds.assertConfirmed(actor, input.verificationToken);
+      const memberIdConfirmed = await this.memberIds.confirmed(actor, input.verificationToken);
 
       const reason = input.response === 'Declined' ? input.reason : '';
       if (invitee.response === input.response && invitee.reason === reason) {
@@ -366,6 +366,7 @@ export class MeetingsService {
           to: input.response,
           reason,
           channel: 'web',
+          memberIdConfirmed,
           at: now,
         },
       });
@@ -375,7 +376,7 @@ export class MeetingsService {
         actor,
         row,
         `${input.response === 'Accepted' ? 'Accepted' : 'Declined'} the invitation to ${row.id}: ${row.title}`,
-        `${invitee.response === 'Pending' ? 'First answer' : `Changed from ${invitee.response.toLowerCase()}`} · receipt ${change.reference}${reason ? ` · Reason: ${reason}` : ''}`,
+        `${invitee.response === 'Pending' ? 'First answer' : `Changed from ${invitee.response.toLowerCase()}`} · receipt ${change.reference}${memberIdConfirmed ? ' · member ID confirmed' : ''}${reason ? ` · Reason: ${reason}` : ''}`,
       );
       return {
         message:
@@ -395,10 +396,9 @@ export class MeetingsService {
     if (!item || !actsOn(actor, item.cooperativeId) || item.status === 'Draft') throw RuleException.notFound('Meeting not found.');
     const invitee = item.invitees.find((entry) => entry.name === actor.name);
     if (!invitee) throw RuleException.notFound('You are not invited to this meeting.');
-    const [changes, attendance, verificationRequired] = await Promise.all([
+    const [changes, attendance] = await Promise.all([
       this.db.meetingResponseChange.findMany({ where: { meetingId: id, name: actor.name }, orderBy: { at: 'asc' } }),
       this.db.meetingAttendance.findUnique({ where: { meetingId_name: { meetingId: id, name: actor.name } } }),
-      this.memberIds.required(actor),
     ]);
     const times = meetingTimes(item);
     return {
@@ -410,50 +410,53 @@ export class MeetingsService {
         at: change.at.toISOString(),
         channel: change.channel as 'web',
         reason: change.reason,
+        memberIdConfirmed: change.memberIdConfirmed,
       })),
-      verificationRequired,
       attendance: attendance ? this.attendanceOf(attendance) : null,
       checkIn: { opensAt: times.checkInOpens.toISOString(), closesAt: times.end.toISOString() },
     };
   }
 
   /**
-   * An invitee checks in during the meeting: from one hour before the start
-   * until the end (server time, meeting time zone). Accepting the invitation
-   * is not needed and does not count as attendance. A second check-in is
-   * refused with the time and reference of the first. The Supervisory
-   * Committee still verifies the attendance before the quorum.
+   * An invitee checks in at the meeting (any invitee, whatever they
+   * answered; accepting is not attendance): from one hour before the start
+   * until the end, or three hours after the start without an end time
+   * (server time, meeting time zone), while the meeting is published and its
+   * attendance not yet verified. A second check-in answers the first one
+   * ("Already checked in"). The person is added to `present`; the
+   * Supervisory Committee still verifies the attendance before the quorum.
    */
-  async checkIn(id: string, input: CheckInDto, now = new Date()) {
+  async checkIn(id: string, _input: CheckInDto, now = new Date()) {
     const actor = await this.actors.authorize(...INVITEE_KEYS);
     const viewer = await this.viewer(actor);
     return this.db.$transaction(async (tx) => {
       const item = await this.find(tx, actor, id);
       const invitee = item.invitees.find((entry) => entry.name === actor.name);
-      if (!invitee) throw new RuleException('You are not on the invitation list of this meeting.');
+      if (!invitee) throw RuleException.forbidden('You are not invited to this meeting.');
       const existing = await tx.meetingAttendance.findUnique({ where: { meetingId_name: { meetingId: id, name: actor.name } } });
       if (existing?.status === 'Attended') {
-        throw new HttpException(
-          {
-            statusCode: HttpStatus.CONFLICT,
-            error: 'Conflict',
-            message: `You already checked in at ${localTime(existing.at, item.timeZone)} (reference ${existing.reference}).`,
-            errorCode: 'ALREADY_CHECKED_IN',
-            existing: { at: existing.at.toISOString(), reference: existing.reference },
-          },
-          HttpStatus.CONFLICT,
-        );
+        return {
+          message: `You were already checked in at ${localTime(existing.at, item.timeZone)} (reference ${existing.reference}).`,
+          status: 'Already checked in' as const,
+          at: existing.at.toISOString(),
+          reference: existing.reference,
+          meeting: this.toDto(item, viewer),
+        };
       }
       if (item.status !== 'Scheduled') throw RuleException.conflict(`Check-in is closed. ${closedBecause(item.status)}`);
+      if (item.attendanceVerifiedBy) {
+        throw RuleException.conflict('Check-in is closed: the Supervisory Committee has verified the attendance.');
+      }
       const times = meetingTimes(item);
       if (now < times.checkInOpens) {
-        throw new RuleException(`Check-in opens at ${localTime(times.checkInOpens, item.timeZone)} (${zoneLabel(item.timeZone)}), one hour before the start.`);
+        throw RuleException.conflict(
+          `Check-in opens at ${localTime(times.checkInOpens, item.timeZone)} (${zoneLabel(item.timeZone)}), an hour before the start.`,
+        );
       }
-      if (now > times.end) throw RuleException.conflict(`Check-in closed when the meeting ended (${localTime(times.end, item.timeZone)}).`);
+      if (now > times.end) throw RuleException.conflict('The meeting has ended: check-in is closed.');
       if (existing) {
         throw RuleException.conflict(`The Supervisory Committee recorded you as ${existing.status.toLowerCase()}. Ask them to correct it.`);
       }
-      await this.memberIds.assertConfirmed(actor, input.verificationToken);
 
       const record = await tx.meetingAttendance.create({
         data: {
@@ -461,7 +464,7 @@ export class MeetingsService {
           meetingId: id,
           name: actor.name,
           status: 'Attended',
-          method: input.method,
+          method: 'web',
           at: now,
           recordedBy: actor.name,
         },
@@ -471,10 +474,10 @@ export class MeetingsService {
         data: { present: [...new Set([...item.present, actor.name])], ...touched(actor) },
         include: WITH_INVITEES,
       });
-      await this.log(tx, actor, row, `Checked in to ${row.id}: ${row.title}`, `Self check-in · reference ${record.reference}`);
+      await this.log(tx, actor, row, `Checked in to ${row.id}: ${row.title}`, `Self check-in on the web · reference ${record.reference}`);
       return {
         message: `You are checked in (${localTime(record.at, item.timeZone)}, reference ${record.reference}).`,
-        status: 'Attended' as const,
+        status: 'Checked in' as const,
         at: record.at.toISOString(),
         reference: record.reference,
         meeting: this.toDto(row, viewer),
@@ -616,10 +619,10 @@ export class MeetingsService {
       const record = records.get(invitee.name);
       if (present.has(invitee.name)) {
         const own = record?.status === 'Attended' ? record : undefined;
-        return { name: invitee.name, status: 'Attended' as const, method: own?.method === 'self' ? ('self' as const) : ('committee' as const), at: iso(own?.at) };
+        return { name: invitee.name, status: 'Attended' as const, method: own?.method === 'web' ? ('web' as const) : ('committee' as const), at: iso(own?.at) };
       }
       const status = invitee.response === 'Declined' ? ('Excused' as const) : held ? ('Absent' as const) : ('Not checked in' as const);
-      return { name: invitee.name, status, method: record ? (record.method as 'self' | 'committee') : ('' as const), at: '' };
+      return { name: invitee.name, status, method: record ? (record.method as 'web' | 'committee') : ('' as const), at: '' };
     });
     const count = (status: string) => list.filter((entry) => entry.status === status).length;
     const answers = (response: Response) => item.invitees.filter((invitee) => invitee.response === response).length;
@@ -707,7 +710,7 @@ export class MeetingsService {
   private attendanceOf(record: MeetingAttendance) {
     return {
       status: record.status as 'Attended' | 'Absent',
-      method: record.method as 'self' | 'committee',
+      method: record.method as 'web' | 'committee',
       at: record.at.toISOString(),
       reference: record.reference,
       recordedBy: record.recordedBy,

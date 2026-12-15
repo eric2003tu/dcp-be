@@ -402,7 +402,7 @@ model MeetingAttendance {
   name       String
   /// Attended | Absent
   status     String
-  /// self | committee
+  /// web (the person checked in) | committee (the Supervisory Committee recorded it)
   method     String
   at         DateTime @default(now())
   recordedBy String

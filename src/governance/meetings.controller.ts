@@ -96,7 +96,7 @@ export class MeetingsController {
   @ApiOperation({
     summary: 'Accept or decline your invitation, or change your answer (a reason is needed to decline)',
     description:
-      'Allowed until the meeting starts (server time, in the meeting\'s time zone): from the start, or once the meeting is no longer Scheduled, the answer is 409. People in the member register send the token of `POST /membership/verify-id` as `verificationToken` (403 `MEMBER_ID_REQUIRED` without it). Every answer is kept in the response history and gets a receipt; the same answer twice records nothing new. Leaders cannot answer invitations they sent. Accepting is not attendance.',
+      'Allowed until the meeting starts (server time, in the meeting\'s time zone): from the start, or once the meeting is no longer Scheduled, the answer is 409. An answer may carry the token of `POST /membership/verify-id` as `verificationToken`: the history then records the member ID as confirmed (a forged or expired token is 403 `MEMBER_ID_INVALID`). Every answer is kept in the response history and gets a receipt; the same answer twice records nothing new. Leaders cannot answer invitations they sent. Accepting is not attendance.',
   })
   @ApiResult(RespondResultDto)
   respond(@Param('id', { schema: idParam }) id: string, @Body({ schema: RespondInvitationDto }) body: RespondInvitationDto) {
@@ -107,7 +107,7 @@ export class MeetingsController {
   @Permission('governance.invitation.view', 'governance.invitation.accept', 'governance.invitation.decline')
   @ApiOperation({
     summary: 'Your answer to the invitation, every change of it, and your attendance',
-    description: 'Also says whether you must confirm your member ID first, and when self check-in opens and closes.',
+    description: 'Also says when self check-in opens and closes. Only your own answers are listed.',
   })
   @ApiResult(MyResponseDto)
   myResponse(@Param('id', { schema: idParam }) id: string) {
@@ -120,7 +120,7 @@ export class MeetingsController {
   @ApiOperation({
     summary: 'Check in to the meeting yourself (invitees)',
     description:
-      'Open from one hour before the start until the end (3 hours after the start when the meeting has no end time). A second check-in is 409 with the time and reference of the first (`errorCode: ALREADY_CHECKED_IN`). People in the member register send the token of `POST /membership/verify-id`. The Supervisory Committee still verifies the attendance before the quorum.',
+      'Any invitee, whatever they answered. Open from one hour before the start until the end (3 hours after the start when the meeting has no end time), Africa/Kigali, for a published meeting whose attendance is not verified yet; 409 otherwise, 403 when not invited. A second check-in answers the first one (`status: Already checked in`). Adds you to `present`; the Supervisory Committee still verifies the attendance before the quorum.',
   })
   @ApiResult(CheckInResultDto)
   checkIn(@Param('id', { schema: idParam }) id: string, @Body({ schema: CheckInDto }) body: CheckInDto) {

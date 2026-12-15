@@ -32,12 +32,13 @@ export const maskName = (name: string) =>
 const encode = (value: string | Buffer) => Buffer.from(value).toString('base64url');
 
 /**
- * Member ID confirmation (meeting spec rule 4, FR-04): before answering an
- * invitation or checking in, a person in the member register types the
- * member number on their card. A right number gives a short-lived token,
- * signed with the server secret, which later steps check. Five wrong numbers
- * in a row lock the check for 15 minutes. Error messages never show a member
- * number, and the audit log never keeps the typed value.
+ * Member ID confirmation (meeting spec rule 4, FR-04): on the response page a
+ * person in the member register types the member number on their card. A
+ * right number gives a short-lived token, signed with the server secret,
+ * which the answer carries; the response history records whether the answer
+ * was confirmed. Five wrong numbers in a row lock the check for 15 minutes.
+ * Error messages never show a member number, and the audit log never keeps
+ * the typed value.
  */
 @Injectable()
 export class MemberIdService {
@@ -77,24 +78,19 @@ export class MemberIdService {
   }
 
   /**
-   * Whether the person must confirm their member ID before answering or
-   * checking in: everyone with an active entry in the member register.
-   * People invited through their account only (not in the register) have no
-   * number to confirm.
+   * Whether `token` confirms this person's member ID: false when none is
+   * sent (the quick answers on the meeting page send none), and 403
+   * (errorCode MEMBER_ID_INVALID) when one is sent but forged, expired or
+   * not theirs, so a confirmation is never claimed falsely.
    */
-  async required(actor: Pick<Actor, 'cooperativeId' | 'name'>): Promise<boolean> {
-    return (await this.registered(actor)).some((member) => member.status === 'Active');
-  }
-
-  /** Refuses (403, errorCode MEMBER_ID_REQUIRED) unless the token confirms this person's member ID. */
-  async assertConfirmed(actor: Pick<Actor, 'id' | 'cooperativeId' | 'name'>, token: string | undefined) {
-    const own = (await this.registered(actor)).filter((member) => member.status === 'Active');
-    if (!own.length) return;
-    if (!token) throw this.needed('Confirm your member ID first.');
+  async confirmed(actor: Pick<Actor, 'id' | 'cooperativeId' | 'name'>, token: string | undefined): Promise<boolean> {
+    if (!token) return false;
     const proof = this.read(token);
+    const own = proof ? (await this.registered(actor)).filter((member) => member.status === 'Active') : [];
     if (!proof || proof.accountId !== actor.id || !own.some((member) => member.id === proof.memberId)) {
-      throw this.needed('Your member ID confirmation is no longer valid. Confirm it again.');
+      throw this.invalid('Your member ID confirmation is no longer valid. Confirm it again.');
     }
+    return true;
   }
 
   private registered(actor: Pick<Actor, 'cooperativeId' | 'name'>) {
@@ -141,9 +137,9 @@ export class MemberIdService {
     );
   }
 
-  private needed(message: string) {
+  private invalid(message: string) {
     return new HttpException(
-      { statusCode: HttpStatus.FORBIDDEN, error: 'Forbidden', message, errorCode: 'MEMBER_ID_REQUIRED' },
+      { statusCode: HttpStatus.FORBIDDEN, error: 'Forbidden', message, errorCode: 'MEMBER_ID_INVALID' },
       HttpStatus.FORBIDDEN,
     );
   }

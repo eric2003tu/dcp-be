@@ -38,7 +38,7 @@ describe('MemberIdService', () => {
     const result = await service.verify({ memberId: 'abk-0120' });
     expect(result).toMatchObject({ verified: true, maskedName: 'J***** U****' });
     expect(service.read(result.token)).toEqual({ accountId: 'acc-1', memberId: 'ABK-0120' });
-    await expect(service.assertConfirmed(actor, result.token)).resolves.toBeUndefined();
+    await expect(service.confirmed(actor, result.token)).resolves.toBe(true);
   });
 
   it('answers not verified for another number, and locks after the fifth (429)', async () => {
@@ -57,12 +57,12 @@ describe('MemberIdService', () => {
     expect(db.member.findMany).not.toHaveBeenCalled();
   });
 
-  it('requires a valid token from people in the register only', async () => {
+  it('takes an answer without a token as not confirmed, and refuses a forged or foreign one (403)', async () => {
     const { service } = setup();
-    await expect(service.assertConfirmed(actor, undefined)).rejects.toMatchObject({ status: 403 });
-    await expect(service.assertConfirmed(actor, 'forged.token')).rejects.toMatchObject({ status: 403 });
-    const other = setup({ members: [] });
-    await expect(other.service.assertConfirmed(actor, undefined)).resolves.toBeUndefined();
+    await expect(service.confirmed(actor, undefined)).resolves.toBe(false);
+    await expect(service.confirmed(actor, 'forged.token')).rejects.toMatchObject({ status: 403 });
+    const { token } = await service.verify({ memberId: 'ABK-0120' });
+    await expect(service.confirmed({ ...actor, id: 'acc-2' }, token)).rejects.toMatchObject({ status: 403 });
   });
 
   it('masks names', () => {

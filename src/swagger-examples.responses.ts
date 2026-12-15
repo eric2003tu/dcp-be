@@ -459,7 +459,11 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
       "awaitingAmount": 10000,
       "awaitingShares": 0,
       "outstanding": 15000,
-      "openOffer": null
+      "openOffer": null,
+      "plan": null,
+      "overdueSince": "",
+      "deactivationOn": "",
+      "warnedAt": ""
     },
     "payments": [
       {
@@ -482,7 +486,8 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
         "status": "Awaiting verification",
         "verifiedBy": "",
         "verifiedOn": "",
-        "rejectReason": ""
+        "rejectReason": "",
+        "proof": []
       },
       {
         "id": "SC-2400",
@@ -504,7 +509,8 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
         "status": "Paid",
         "verifiedBy": "Emmanuel Habimana",
         "verifiedOn": "2026-03-10",
-        "rejectReason": ""
+        "rejectReason": "",
+        "proof": []
       }
     ],
     "documents": []

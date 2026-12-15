@@ -86,7 +86,7 @@ function setup({
   const actor = { id: 'acc-1', name: ME, role: 'member', group: 'Members', cooperativeId: 'coop-1', scope: ['coop-1'], level: 'yes' };
   const actors = { authorize: vi.fn().mockResolvedValue(actor), can: vi.fn().mockResolvedValue(organiser) };
   const audit = { log: vi.fn() };
-  const memberIds = { assertConfirmed: vi.fn(), required: vi.fn().mockResolvedValue(true) };
+  const memberIds = { confirmed: vi.fn((_actor: unknown, token?: string) => Promise.resolve(Boolean(token))) };
   const service = new MeetingsService(
     db as unknown as PrismaService,
     actors as unknown as ActorService,
@@ -103,9 +103,9 @@ describe('MeetingsService.respond', () => {
     const { service, tx, memberIds } = setup();
     const result = await service.respond('GA-2026-04', { response: 'Accepted', reason: '', verificationToken: 'proof' }, minutes(-120));
 
-    expect(memberIds.assertConfirmed).toHaveBeenCalledWith(expect.objectContaining({ name: ME }), 'proof');
+    expect(memberIds.confirmed).toHaveBeenCalledWith(expect.objectContaining({ name: ME }), 'proof');
     expect(tx.meetingResponseChange.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ reference: 'RSP-2026-001', name: ME, from: 'Pending', to: 'Accepted', channel: 'web' }),
+      data: expect.objectContaining({ reference: 'RSP-2026-001', name: ME, from: 'Pending', to: 'Accepted', channel: 'web', memberIdConfirmed: true }),
     });
     expect(result.receipt).toEqual({ reference: 'RSP-2026-001', response: 'Accepted', at: minutes(-120).toISOString(), channel: 'web' });
     expect(result.message).toContain('Accepting is not attendance');
@@ -146,31 +146,36 @@ describe('MeetingsService.respond', () => {
 describe('MeetingsService.checkIn', () => {
   it('checks the invitee in during the window and adds them to the attendance', async () => {
     const { service, tx } = setup();
-    const result = await service.checkIn('GA-2026-04', { method: 'self', verificationToken: 'proof' }, minutes(-10));
+    const result = await service.checkIn('GA-2026-04', { method: 'web' }, minutes(-10));
 
-    expect(result).toMatchObject({ status: 'Attended', reference: 'CHK-2026-001' });
+    expect(result).toMatchObject({ status: 'Checked in', reference: 'CHK-2026-001' });
     expect(tx.meetingAttendance.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ name: ME, method: 'self', status: 'Attended' }),
+      data: expect.objectContaining({ name: ME, method: 'web', status: 'Attended' }),
     });
     expect(tx.meeting.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ present: [ME] }) }));
   });
 
-  it('refuses a second check-in with the time and reference of the first (409)', async () => {
-    const { service } = setup({ attendance: { status: 'Attended', reference: 'CHK-2026-004', at: minutes(-30), method: 'self' } });
-    await expect(service.checkIn('GA-2026-04', { method: 'self' }, minutes(5))).rejects.toMatchObject({
-      status: 409,
-      message: 'You already checked in at 5 Dec 2026, 08:30 (reference CHK-2026-004).',
-    });
+  it('answers a second check-in with the first one, recording nothing new', async () => {
+    const { service, tx } = setup({ attendance: { status: 'Attended', reference: 'CHK-2026-004', at: minutes(-30), method: 'web' } });
+    const result = await service.checkIn('GA-2026-04', { method: 'web' }, minutes(5));
+    expect(result).toMatchObject({ status: 'Already checked in', reference: 'CHK-2026-004', at: minutes(-30).toISOString() });
+    expect(tx.meetingAttendance.create).not.toHaveBeenCalled();
   });
 
-  it('opens one hour before the start and closes at the end', async () => {
-    await expect(setup().service.checkIn('GA-2026-04', { method: 'self' }, minutes(-61))).rejects.toMatchObject({ status: 400 });
-    await expect(setup().service.checkIn('GA-2026-04', { method: 'self' }, minutes(181))).rejects.toMatchObject({ status: 409 });
+  it('opens one hour before the start and closes at the end (409 outside)', async () => {
+    await expect(setup().service.checkIn('GA-2026-04', { method: 'web' }, minutes(-61))).rejects.toMatchObject({ status: 409 });
+    await expect(setup().service.checkIn('GA-2026-04', { method: 'web' }, minutes(-60))).resolves.toMatchObject({ status: 'Checked in' });
+    await expect(setup().service.checkIn('GA-2026-04', { method: 'web' }, minutes(181))).rejects.toMatchObject({ status: 409 });
   });
 
-  it('refuses people who are not invited', async () => {
+  it('closes once the Supervisory Committee verified the attendance', async () => {
+    const { service } = setup({ row: meetingRow({ attendanceVerifiedBy: 'Alice Mukeshimana' }) });
+    await expect(service.checkIn('GA-2026-04', { method: 'web' }, minutes(10))).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('refuses people who are not invited (403)', async () => {
     const { service } = setup({ row: meetingRow({}, [{ name: 'Someone else' }]) });
-    await expect(service.checkIn('GA-2026-04', { method: 'self' }, minutes(0))).rejects.toMatchObject({ status: 400 });
+    await expect(service.checkIn('GA-2026-04', { method: 'web' }, minutes(0))).rejects.toMatchObject({ status: 403 });
   });
 });
 

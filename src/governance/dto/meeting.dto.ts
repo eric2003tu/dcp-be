@@ -13,14 +13,14 @@ export const MEETING_STATUSES = ['Draft', 'Scheduled', 'Postponed', 'Completed',
 export const RESPONSES = ['Pending', 'Accepted', 'Declined'] as const;
 /** Where an answer came from. The web is the only channel today (no SMS or USSD gateway). */
 export const RESPONSE_CHANNELS = ['web', 'ussd', 'sms'] as const;
-/** How attendance was recorded: the member checked in, or the Supervisory Committee recorded it. */
-export const ATTENDANCE_METHODS = ['self', 'committee'] as const;
+/** How attendance was recorded: the person checked in on the web, or the Supervisory Committee recorded it. */
+export const ATTENDANCE_METHODS = ['web', 'committee'] as const;
 export const ATTENDANCE_STATUSES = ['Attended', 'Absent', 'Excused', 'Not checked in'] as const;
 
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter the start time.');
 const endTime = z.union([z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter the end time as HH:MM.'), z.literal('')]);
 const person = z.string().trim().max(200).default('');
-/** Proof from `POST /membership/verify-id` that the person confirmed their member ID. */
+/** Optional proof from `POST /membership/verify-id` that the person confirmed their member ID (must be valid when sent). */
 const verificationToken = z.string().trim().max(2000).optional();
 
 export const SaveMeetingDto = z
@@ -37,7 +37,7 @@ export const SaveMeetingDto = z
     venue: z.string().trim().min(3, 'Enter where the meeting takes place.').max(200),
     quorumRule: z.enum(QUORUM_RULES, 'Choose the quorum rule.'),
     /** Agenda items, in order. */
-    agenda: z.array(z.string().trim().min(1, 'An agenda item cannot be empty.').max(300)).max(50, 'Keep the agenda to 50 items.').default([]),
+    agenda: z.array(z.string().trim().min(1, 'An agenda item cannot be empty.').max(300, 'Keep each agenda item under 300 characters.')).max(30, 'Keep the agenda to 30 items.').default([]),
     /** A person of the cooperative. */
     chairperson: person,
     /** A person of the cooperative. */
@@ -69,7 +69,7 @@ export const RespondInvitationDto = z
     response: z.enum(['Accepted', 'Declined']),
     /** Required when declining. */
     reason: z.string().trim().max(1000).default(''),
-    /** Required from people in the member register: the token of `POST /membership/verify-id`. */
+    /** The token of `POST /membership/verify-id`, when the person confirmed their member ID. */
     verificationToken,
   })
   .meta({ id: 'RespondInvitation' });
@@ -82,9 +82,8 @@ export type AttendanceDto = z.infer<typeof AttendanceDto>;
 
 export const CheckInDto = z
   .object({
-    method: z.enum(['self'], 'Check in yourself (QR codes are not offered yet).').default('self'),
-    /** Required from people in the member register: the token of `POST /membership/verify-id`. */
-    verificationToken,
+    /** `web` ("self" is read as web). QR codes are not offered yet. */
+    method: z.enum(['web', 'self'], 'Check in on the web (QR codes are not offered yet).').default('web'),
   })
   .meta({ id: 'CheckIn' });
 export type CheckInDto = z.infer<typeof CheckInDto>;
@@ -151,6 +150,8 @@ export const ResponseChangeDto = z.object({
   at: z.string(),
   channel: z.enum(RESPONSE_CHANNELS),
   reason: z.string(),
+  /** Whether the member ID was confirmed for this answer. */
+  memberIdConfirmed: z.boolean(),
 });
 
 export const MyAttendanceDto = z.object({
@@ -166,8 +167,6 @@ export const MyResponseDto = z
     current: z.object({ response: z.enum(RESPONSES), reason: z.string(), at: z.string() }),
     /** Every answer, oldest first. */
     history: z.array(ResponseChangeDto),
-    /** Whether you must confirm your member ID (`POST /membership/verify-id`) before answering or checking in. */
-    verificationRequired: z.boolean(),
     /** Your attendance record, or null when none was recorded yet. */
     attendance: MyAttendanceDto.nullable(),
     /** When self check-in opens and closes (ISO), in server time. */
@@ -179,7 +178,8 @@ export type MyResponseDto = z.infer<typeof MyResponseDto>;
 export const CheckInResultDto = z
   .object({
     message: z.string(),
-    status: z.literal('Attended'),
+    /** `Already checked in`: an earlier check-in, whose time and reference are given. */
+    status: z.enum(['Checked in', 'Already checked in']),
     at: z.string(),
     reference: z.string(),
     meeting: MeetingDto,

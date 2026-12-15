@@ -16,7 +16,7 @@ export const MemberIdCheckDto = z
     verified: z.boolean(),
     /** The name of the member the number belongs to, partly hidden; '' when not verified. */
     maskedName: z.string(),
-    /** Proof for the next steps (respond, check in): send it as `verificationToken`. Valid 15 minutes; '' when not verified. */
+    /** Proof sent with the answer to an invitation as `verificationToken`. Valid 15 minutes; '' when not verified. */
     token: z.string(),
     /** Wrong numbers allowed before the check locks for 15 minutes. */
     attemptsLeft: z.number().int(),

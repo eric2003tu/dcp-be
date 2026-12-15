@@ -28,7 +28,7 @@ function matches(row: Row, where: Record<string, unknown>) {
     if (wanted && typeof wanted === 'object' && !(wanted instanceof Date)) {
       const { gt, lt } = wanted as { gt?: Date | number; lt?: number };
       if (gt !== undefined && !(value !== null && value > gt)) return false;
-      if (lt !== undefined && !(value !== null && value < lt)) return false;
+      if (lt !== undefined && !(typeof value === 'number' && value < lt)) return false;
       return true;
     }
     return value === wanted;
