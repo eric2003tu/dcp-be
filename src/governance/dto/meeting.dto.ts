@@ -1,15 +1,8 @@
 import { z } from 'zod';
 import { isoDay, recordMetaSchema } from '../../common/schemas.js';
+import { AGENDA_KINDS, INVITE_AUDIENCES, MEETING_STATUSES, MEETING_TYPES, QUORUM_RULES } from '../meeting-rules.js';
 import { DEFAULT_TIME_ZONE, TIME_ZONES } from '../meeting-time.js';
 
-export const MEETING_TYPES = [
-  'General Assembly',
-  'Extraordinary General Assembly',
-  'Board meeting',
-  'Supervisory Committee meeting',
-] as const;
-export const QUORUM_RULES = ['2/3', '3/4', '1/2'] as const;
-export const MEETING_STATUSES = ['Draft', 'Scheduled', 'Postponed', 'Completed', 'Cancelled'] as const;
 export const RESPONSES = ['Pending', 'Accepted', 'Declined'] as const;
 /** Where an answer came from. The web is the only channel today (no SMS or USSD gateway). */
 export const RESPONSE_CHANNELS = ['web', 'ussd', 'sms'] as const;
@@ -35,8 +28,9 @@ export const SaveMeetingDto = z
     endTime: endTime.default(''),
     timeZone: z.enum(TIME_ZONES, 'Choose the time zone.').default(DEFAULT_TIME_ZONE),
     venue: z.string().trim().min(3, 'Enter where the meeting takes place.').max(200),
-    quorumRule: z.enum(QUORUM_RULES, 'Choose the quorum rule.'),
-    /** Agenda items, in order. */
+    /** General assemblies have the quorum of the law; other meetings default to 1/2. */
+    quorumRule: z.enum(QUORUM_RULES, 'Choose the quorum rule.').optional(),
+    /** Agenda items, in order. With `agendaItems`, the titles of its topics. */
     agenda: z.array(z.string().trim().min(1, 'An agenda item cannot be empty.').max(300, 'Keep each agenda item under 300 characters.')).max(30, 'Keep the agenda to 30 items.').default([]),
     /** A person of the cooperative. */
     chairperson: person,
@@ -46,10 +40,33 @@ export const SaveMeetingDto = z
     onlineLink: z
       .union([z.string().trim().max(500).regex(/^https:\/\/[^\s/$.?#][^\s]*$/i, 'The online link must start with https://.'), z.literal('')])
       .default(''),
+    /** Timed agenda; the server works out when each item starts and ends. */
+    agendaItems: z
+      .array(
+        z.object({
+          kind: z.enum(AGENDA_KINDS).default('topic'),
+          title: z.string().trim().min(1, 'An agenda item cannot be empty.').max(300, 'Keep each agenda item under 300 characters.'),
+          presenter: z.string().trim().max(200).default(''),
+          /** Minutes. */
+          duration: z.int().min(0).max(600).default(0),
+        }),
+      )
+      .max(30, 'Keep the agenda to 30 items.')
+      .default([]),
+    /** Who the Secretary asks to invite. The type has the last word: an assembly invites every member, a committee meeting its committee. */
+    inviteAudience: z.union([z.enum(INVITE_AUDIENCES), z.literal('')]).default(''),
+    /** With `Specific members`: their names or membership numbers. */
+    inviteMembers: z.array(z.string().trim().min(1).max(200)).max(5000).default([]),
+    /** Last moment to answer; 17:00 the day before when left out. */
+    answerDeadline: z.iso.datetime({ offset: true }).optional(),
   })
   .refine((value) => !value.endTime || value.endTime > value.time, {
     path: ['endTime'],
     message: 'The end time must be after the start time.',
+  })
+  .refine((value) => value.inviteAudience !== 'Specific members' || value.inviteMembers.length > 0, {
+    path: ['inviteAudience'],
+    message: 'Choose the members to invite.',
   })
   .meta({ id: 'SaveMeeting' });
 export type SaveMeetingDto = z.infer<typeof SaveMeetingDto>;
@@ -58,6 +75,53 @@ export const MeetingReasonDto = z
   .object({ reason: z.string().trim().min(5, 'Give the reason (5 characters or more).').max(1000) })
   .meta({ id: 'MeetingReason' });
 export type MeetingReasonDto = z.infer<typeof MeetingReasonDto>;
+
+/** The Chairperson's answer to a meeting the Secretary prepared. */
+export const ConveneMeetingDto = z
+  .object({
+    decision: z.enum(['approve', 'return'], 'Choose approve or return.'),
+    /** Required to return: what must change. */
+    reason: z.string().trim().max(1000).default(''),
+  })
+  .refine((body) => body.decision === 'approve' || body.reason.length >= 5, { path: ['reason'], message: 'Say what must change (5 characters or more).' })
+  .meta({ id: 'ConveneMeeting' });
+export type ConveneMeetingDto = z.infer<typeof ConveneMeetingDto>;
+
+/** Who to invite, or nothing to invite the people the meeting already says. */
+export const InviteDto = z
+  .object({
+    audience: z.enum(INVITE_AUDIENCES, 'Choose who is invited.'),
+    /** With `Specific members`: their membership numbers (or names). */
+    memberIds: z.array(z.string().trim().min(1).max(200)).max(5000).default([]),
+  })
+  .refine((value) => value.audience !== 'Specific members' || value.memberIds.length > 0, {
+    path: ['memberIds'],
+    message: 'Choose at least one member.',
+  })
+  .optional()
+  .meta({ id: 'Invite' });
+export type InviteDto = z.infer<typeof InviteDto>;
+
+export const InvitationAudienceDto = z
+  .object({
+    audience: z.enum(['All members', 'Board of Directors', 'Supervisory Committee']),
+    count: z.number(),
+    /** `memberId` is '' for someone with an account who is not in the register. */
+    members: z.array(z.object({ memberId: z.string(), name: z.string() })),
+  })
+  .meta({ id: 'InvitationAudience' });
+export type InvitationAudienceDto = z.infer<typeof InvitationAudienceDto>;
+
+const moment = z.union([z.iso.datetime({ offset: true }), z.literal('')]);
+export const AttendanceTimesDto = z
+  .object({
+    name: z.string().trim().min(1, 'Choose the person.').max(200),
+    /** '' removes the check-in. */
+    inAt: moment.default(''),
+    outAt: moment.default(''),
+  })
+  .meta({ id: 'AttendanceTimes' });
+export type AttendanceTimesDto = z.infer<typeof AttendanceTimesDto>;
 
 export const ResumeMeetingDto = z
   .object({ date: isoDay, time: time.optional() })
@@ -117,12 +181,27 @@ export const MeetingDto = recordMetaSchema
     invitationsSentAt: z.string(),
     /** Present: self check-ins and the Supervisory Committee's record. */
     present: z.array(z.string()),
+    /** When each person who came checked in and out ('' while not recorded), and who recorded it. */
+    attendance: z.array(z.object({ name: z.string(), inAt: z.string(), outAt: z.string(), inBy: z.string(), outBy: z.string() })),
     attendanceVerifiedBy: z.string(),
     quorum: z.enum(['Not yet held', 'Met', 'Not met']),
     quorumValidatedBy: z.string(),
     /** Attendees needed for the quorum rule, e.g. 2/3 of 12 invitees = 8. */
     quorumNeeded: z.number(),
     statusReason: z.string(),
+    /** Timed agenda, with the start and end (HH:MM) of each item. */
+    agendaItems: z.array(
+      z.object({ kind: z.enum(AGENDA_KINDS), title: z.string(), presenter: z.string(), duration: z.number(), start: z.string(), end: z.string() }),
+    ),
+    inviteAudience: z.string(),
+    inviteMembers: z.array(z.string()),
+    submittedAt: z.string(),
+    revertReason: z.string(),
+    publishedAt: z.string(),
+    /** Last moment to answer the invitation; '' until it is published. */
+    answerDeadline: z.string(),
+    startedAt: z.string(),
+    heldAt: z.string(),
   })
   .meta({ id: 'Meeting' });
 export type MeetingDto = z.infer<typeof MeetingDto>;
@@ -186,6 +265,8 @@ export const CheckInResultDto = z
   })
   .meta({ id: 'CheckInResult' });
 
+export const CheckOutResultDto = z.object({ message: z.string(), at: z.string() }).meta({ id: 'CheckOutResult' });
+
 export const InvitationLinkDto = z
   .object({ meetingId: z.string() })
   .meta({ id: 'InvitationLink' });
@@ -231,6 +312,8 @@ export const MeetingReportDto = z
           status: z.enum(ATTENDANCE_STATUSES),
           method: z.union([z.enum(ATTENDANCE_METHODS), z.literal('')]),
           at: z.string(),
+          inAt: z.string(),
+          outAt: z.string(),
         }),
       ),
       attended: z.number(),

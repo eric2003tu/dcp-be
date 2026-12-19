@@ -27,6 +27,10 @@ const AUDIENCE_GROUPS: Record<Audience, string[]> = {
   'Cooperative staff': ['Cooperative staff'],
 };
 
+/** Whether an announcement addressed to `audience` is for people of this group. */
+export const announcedTo = (audience: string, group: string) =>
+  group === 'Oversight' || group === 'Administration' || Boolean(AUDIENCE_GROUPS[audience as Audience]?.includes(group));
+
 /** The status a reader sees: scheduled items go live on their day, then expire. */
 export function announcementState(item: Pick<AnnouncementDto, 'status' | 'publishOn' | 'expiresOn'>, on = today()) {
   if (item.status === 'Scheduled' && item.publishOn <= on) {
@@ -84,8 +88,7 @@ export class AnnouncementsService {
         if (canEdit) return item.state !== 'Archived' || canClose;
         if (item.state === 'Expired') return canClose;
         if (item.state !== 'Published') return false;
-        if (actor.group === 'Oversight' || actor.group === 'Administration') return true;
-        return AUDIENCE_GROUPS[item.audience].includes(actor.group);
+        return announcedTo(item.audience, actor.group);
       });
   }
 

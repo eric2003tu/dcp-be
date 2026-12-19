@@ -4,7 +4,8 @@ import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { RuleException } from '../common/rule.exception.js';
 import { iso } from '../common/dates.js';
-import type { SaveCriterionDto, TermLimitDto } from './dto/rules.dto.js';
+import { DEFAULT_MAX_SHARES, sharesText } from './share-limit.js';
+import type { SaveCriterionDto, ShareLimitDto, TermLimitDto } from './dto/rules.dto.js';
 
 const MODULE = 'Governance';
 
@@ -39,7 +40,41 @@ export class RulesService {
         updatedBy: item.updatedBy,
         updatedAt: iso(item.updatedAt),
       })),
+      maxSharesPerMember: rules?.maxSharesPerMember ?? DEFAULT_MAX_SHARES,
+      sharesUpdatedBy: rules?.sharesUpdatedBy ?? '',
+      sharesUpdatedAt: iso(rules?.sharesUpdatedAt),
     };
+  }
+
+  /**
+   * RCA sets how many shares one member may hold (R18). Lowering it takes no
+   * shares away: members above the limit simply cannot buy more.
+   */
+  async setShareLimit({ maxSharesPerMember }: ShareLimitDto) {
+    const actor = await this.actors.authorize('governance.rules.national');
+    const before = await this.get();
+    if (before.maxSharesPerMember === maxSharesPerMember) return { message: 'Nothing changed.' };
+    await this.db.$transaction(async (tx) => {
+      const data = { maxSharesPerMember, sharesUpdatedBy: actor.name, sharesUpdatedAt: new Date() };
+      await tx.governanceRules.upsert({
+        where: { id: 1 },
+        create: {
+          id: 1,
+          termYears: before.termYears,
+          maxConsecutiveTerms: before.maxConsecutiveTerms,
+          termUpdatedBy: before.termUpdatedBy,
+          termUpdatedAt: new Date(),
+          ...data,
+        },
+        update: data,
+      });
+      await this.audit.log(
+        actor,
+        { action: 'Set the share limit per member', module: MODULE, recordId: 'governance-rules', detail: `${before.maxSharesPerMember} → ${maxSharesPerMember}` },
+        tx,
+      );
+    });
+    return { message: `A member may now hold at most ${sharesText(maxSharesPerMember)}. It applies to every cooperative.` };
   }
 
   async setTermLimit(input: TermLimitDto) {

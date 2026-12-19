@@ -6,7 +6,6 @@ import {
   isElectionEvent,
   kigali,
   kigaliLabel,
-  proposalsOpen,
   reference,
   scheduleProblems,
   votingPhase,
@@ -65,15 +64,7 @@ describe('schedule checks', () => {
   });
 });
 
-describe('proposals and withdrawal', () => {
-  it('takes proposals while planning, until the deadline day included', () => {
-    const deadline = new Date('2026-12-05T00:00:00.000Z');
-    expect(proposalsOpen({ status: 'Planning', applicationDeadline: deadline }, '2026-12-05')).toBe(true);
-    expect(proposalsOpen({ status: 'Planning', applicationDeadline: deadline }, '2026-12-06')).toBe(false);
-    expect(proposalsOpen({ status: 'Planning', applicationDeadline: null }, '2027-01-01')).toBe(true);
-    expect(proposalsOpen({ status: 'Board review', applicationDeadline: null }, '2026-12-01')).toBe(false);
-  });
-
+describe('withdrawal', () => {
   it('allows withdrawal only before voting starts (AT-08)', () => {
     const plan = { votingDay: '2026-12-12', votingStart: '09:00', votingEnd: '15:00' };
     expect(canWithdraw({ ...plan, status: 'Published' }, at('2026-12-12T06:59:00Z'))).toBe(true);

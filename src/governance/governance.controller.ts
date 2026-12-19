@@ -8,8 +8,8 @@ import { idParam, messageSchema } from '../common/schemas.js';
 import { GovernanceDashboardService } from './governance-dashboard.service.js';
 import { RosterService } from './roster.service.js';
 import { RulesService } from './rules.service.js';
-import { GovernanceDashboardDto } from './dto/governance-dashboard.dto.js';
-import { GovernanceRulesDto, SaveCriterionDto, TermLimitDto } from './dto/rules.dto.js';
+import { DashboardQueryDto, GovernanceDashboardDto } from './dto/governance-dashboard.dto.js';
+import { GovernanceRulesDto, SaveCriterionDto, ShareLimitDto, TermLimitDto } from './dto/rules.dto.js';
 
 const RosterQueryDto = z.object({
   /** Also the cooperative's employees (e.g. to own action items). */
@@ -32,11 +32,11 @@ export class GovernanceController {
   @ApiOperation({
     summary: 'Governance dashboard',
     description:
-      'Election results per candidate against eligible voters, male and female turnout, meetings by status and type, invitations, attendance, quorum, days left on the leaders’ term, minutes and action items.',
+      'For one cooperative: `election` (the latest held, or `electionId`: eligible, voted, turnout, voters by sex) and the figures of the meetings from `from` to `to`. Also, for everything in your area: election results per candidate, meetings by status and type, invitations, attendance, quorum, days left on the leaders’ term, minutes and action items. 403 for a cooperative outside your area, 404 for an unknown election.',
   })
   @ApiResult(GovernanceDashboardDto)
-  overview() {
-    return this.dashboard.overview();
+  overview(@Query({ schema: DashboardQueryDto }) query: DashboardQueryDto) {
+    return this.dashboard.overview(query);
   }
 
   @Get('roster')
@@ -62,6 +62,14 @@ export class GovernanceController {
   @ApiResult(messageSchema)
   setTermLimit(@Body({ schema: TermLimitDto }) body: TermLimitDto) {
     return this.rules.setTermLimit(body);
+  }
+
+  @Put('rules/share-limit')
+  @Permission('governance.rules.national')
+  @ApiOperation({ summary: 'Set how many shares one member may hold (RCA)' })
+  @ApiResult(messageSchema)
+  setShareLimit(@Body({ schema: ShareLimitDto }) body: ShareLimitDto) {
+    return this.rules.setShareLimit(body);
   }
 
   @Post('rules/criteria')
