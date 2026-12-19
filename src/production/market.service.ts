@@ -9,7 +9,7 @@ import { created, meta, touched } from '../common/meta.js';
 import { day, toDay } from '../common/dates.js';
 import { num, round2, rwf } from '../common/money.js';
 import type { MarketOffer } from '../generated/prisma/client.js';
-import { RecordsService } from './records.service.js';
+import { RecordsService, reservedOf } from './records.service.js';
 import { yieldByProducer } from './yield.js';
 import type { MarketOfferStatusDto, SaveMarketOfferDto } from './dto/records.dto.js';
 
@@ -50,9 +50,61 @@ export class MarketService {
     };
   }
 
+  /**
+   * Validated harvests with yield nobody bought yet, the largest first, with
+   * the last price their product was sold at, to link them with buyers.
+   */
+  async linkage() {
+    const actor = await this.actors.authorize('production.market-linkage.view');
+    const where = scopeWhere(actor.scope);
+    const [harvests, plans, sales, yields, cooperatives] = await Promise.all([
+      this.db.harvest.findMany({ where: { ...where, status: 'Validated' }, orderBy: [{ date: 'asc' }, { id: 'asc' }] }),
+      this.db.plan.findMany({ where, select: { id: true, unitPrice: true } }),
+      this.db.sale.findMany({
+        where: { ...where, status: { not: 'Cancelled' } },
+        select: { cooperativeId: true, member: true, productId: true, harvestId: true, contributionId: true, quantity: true, price: true },
+        orderBy: [{ date: 'asc' }, { id: 'asc' }],
+      }),
+      yieldByProducer(this.db, where),
+      this.db.cooperative.findMany({ where: actor.scope === 'all' ? {} : { id: { in: actor.scope } }, select: { id: true, name: true } }),
+    ]);
+    const names = new Map(cooperatives.map((row) => [row.id, row.name]));
+    const planned = new Map(plans.map((plan) => [plan.id, num(plan.unitPrice)]));
+    const key = (row: { cooperativeId: string; member: string; productId: string }) => `${row.cooperativeId}|${row.member}|${row.productId}`;
+    const lastPrice = new Map(sales.map((sale) => [`${sale.cooperativeId}|${sale.productId}`, num(sale.price)]));
+    const soldOf = new Map<string, number>();
+    for (const sale of sales) if (sale.harvestId) soldOf.set(sale.harvestId, (soldOf.get(sale.harvestId) ?? 0) + sale.quantity);
+    // What is left of a producer's stock, spent harvest after harvest: older sales name no harvest.
+    const stock = new Map(yields.map((row) => [key(row), row.unsold]));
+    return harvests
+      .flatMap((harvest) => {
+        const available = round2(Math.max(0, harvest.net - reservedOf(harvest)));
+        const left = stock.get(key(harvest)) ?? 0;
+        const unsold = round2(Math.min(left, Math.max(0, available - (soldOf.get(harvest.id) ?? 0))));
+        stock.set(key(harvest), round2(left - unsold));
+        if (unsold <= 0) return [];
+        const price = lastPrice.get(`${harvest.cooperativeId}|${harvest.productId}`) || planned.get(harvest.planId) || 0;
+        return [
+          {
+            harvestId: harvest.id,
+            cooperativeId: harvest.cooperativeId,
+            cooperative: names.get(harvest.cooperativeId) ?? '',
+            member: harvest.member,
+            crop: harvest.product,
+            availableKg: available,
+            soldKg: round2(available - unsold),
+            unsoldKg: unsold,
+            lastPriceRwf: price,
+            estimatedValueRwf: Math.round(unsold * price),
+          },
+        ];
+      })
+      .sort((a, b) => b.unsoldKg - a.unsoldKg);
+  }
+
   /** Offers in scope (open ones first) and the yield each producer has not sold yet. */
   async market() {
-    const actor = await this.actors.authorize('production.market.view', 'production.market.offer');
+    const actor = await this.actors.authorize('production.market-linkage.view', 'production.market.view', 'production.sale.record');
     const where = scopeWhere(actor.scope);
     const [offers, yields] = await Promise.all([
       this.db.marketOffer.findMany({ where, orderBy: [{ createdAt: 'desc' }] }),
@@ -76,7 +128,7 @@ export class MarketService {
 
   /** Offers unsold yield: at most the producer's stock not already in open offers. */
   async offer(input: SaveMarketOfferDto) {
-    const actor = await this.actors.authorize('production.market.offer');
+    const actor = await this.actors.authorize('production.sale.record');
     if (!actor.cooperativeId) throw RuleException.forbidden('Offers belong to a cooperative.');
     const member = this.records.reachOf(actor) === 'own' || !input.member ? actor.name : input.member;
     return this.db.$transaction(async (tx) => {
@@ -126,7 +178,7 @@ export class MarketService {
 
   /** Closes an open offer: sold (then record the sale) or withdrawn. */
   async setStatus(id: string, input: MarketOfferStatusDto) {
-    const actor = await this.actors.authorize('production.market.offer');
+    const actor = await this.actors.authorize('production.sale.record');
     return this.db.$transaction(async (tx) => {
       await lockKey(tx, `market:${id}`);
       const item = await tx.marketOffer.findUnique({ where: { id } });

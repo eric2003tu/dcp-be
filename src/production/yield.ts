@@ -36,7 +36,7 @@ const keyOf = (row: { cooperativeId: string; member: string; productId: string }
  */
 export async function yieldByProducer(db: Db, where: Where): Promise<YieldRow[]> {
   const [cooperativeLand, harvests, sales, offers] = await Promise.all([
-    db.plan.findMany({ where: { ...where, landOwner: 'Cooperative' }, select: { id: true } }),
+    db.plan.findMany({ where: { ...where, landOwner: 'Cooperative' }, select: { id: true, cooperativeId: true, member: true } }),
     db.harvest.findMany({
       where: { ...where, status: 'Validated' },
       select: {
@@ -53,7 +53,7 @@ export async function yieldByProducer(db: Db, where: Where): Promise<YieldRow[]>
     }),
     db.sale.groupBy({
       by: ['cooperativeId', 'member', 'productId', 'product'],
-      where: { ...where, status: { not: 'Cancelled' } },
+      where: { ...where, contributionId: '', status: { not: 'Cancelled' } },
       _sum: { quantity: true },
     }),
     db.marketOffer.groupBy({
@@ -62,7 +62,18 @@ export async function yieldByProducer(db: Db, where: Where): Promise<YieldRow[]>
       _sum: { quantity: true },
     }),
   ]);
-  const onCooperativeLand = new Set(cooperativeLand.map((plan) => plan.id));
+  // The cooperative's own plans are its own yield to sell; a member's on its land is not the member's.
+  const names = new Map(
+    cooperativeLand.length
+      ? (
+          await db.cooperative.findMany({
+            where: { id: { in: [...new Set(cooperativeLand.map((plan) => plan.cooperativeId))] } },
+            select: { id: true, name: true },
+          })
+        ).map((row) => [row.id, row.name])
+      : [],
+  );
+  const onCooperativeLand = new Set(cooperativeLand.filter((plan) => plan.member !== names.get(plan.cooperativeId)).map((plan) => plan.id));
   const rows = new Map<string, YieldRow>();
   const rowOf = (from: { cooperativeId: string; member: string; productId: string; product: string }) => {
     const key = keyOf(from);

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { fileRefSchema, isoDay, money, optionalDay, positiveMoney, recordMetaSchema, text } from '../../common/schemas.js';
+import { PLAN_STATUSES } from '../plan-state.js';
 
 export const GRADES = ['Grade A', 'Grade B', 'Grade C'] as const;
 export const RECORD_KINDS = ['plan', 'harvest', 'sale'] as const;
@@ -15,6 +16,10 @@ export const PAYMENT_METHODS = ['Mobile money', 'Bank transfer', 'Cash'] as cons
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 /** The single payment field of older clients: "Unpaid" or the method. */
 export const SALE_PAYMENTS = ['Unpaid', ...PAYMENT_METHODS] as const;
+
+/** A plan's land harvested in several batches, or all at once (which completes the harvest). */
+export const HARVEST_MODES = ['Batches', 'Once'] as const;
+export type HarvestMode = (typeof HARVEST_MODES)[number];
 
 export const MARKET_STATUSES = ['Open', 'Sold', 'Withdrawn'] as const;
 
@@ -86,8 +91,10 @@ export type SavePlanDto = z.infer<typeof SavePlanDto>;
 export const SaveHarvestDto = z
   .object({
     member: z.string().trim().max(120).default(''),
-    /** A validated production plan of the producer. */
-    planId: z.string().trim().min(1, 'Choose a validated production plan.'),
+    /** A closed production plan of the producer. */
+    planId: z.string().trim().min(1, 'Choose a closed production plan.'),
+    /** "Once": the whole plan in one record, which completes its harvest. */
+    mode: z.enum(HARVEST_MODES).optional(),
     date: isoDay,
     batch: z.string().trim().min(1, 'Enter the batch number.').max(60),
     grade: z.string().trim().max(40).default(''),
@@ -97,14 +104,21 @@ export const SaveHarvestDto = z
     quantity: positive('weighed quantity'),
     /** Rejected, in kg. */
     loss: z.number().min(0).default(0),
+    /** Kept for food and for seeds, kg; left out to keep what the harvest has. */
+    reservedFood: z.number().min(0, 'Zero or more.').max(1e12).optional(),
+    reservedSeeds: z.number().min(0, 'Zero or more.').max(1e12).optional(),
     /**
-     * Mark the plan's harvest complete: its batches go for validation and the
-     * plan takes no more. Refused until the batches cover the plan's land;
-     * done automatically when they do.
+     * Mark the plan's harvest complete: its batches go for validation, the
+     * plan takes no more and none of them changes any more. Done by itself
+     * when the batches cover the plan's land.
      */
     complete: z.boolean().default(false),
   })
   .refine((body) => body.loss <= body.quantity, { path: ['loss'], message: 'Rejected kilograms cannot exceed the quantity.' })
+  .refine((body) => body.loss + (body.reservedFood ?? 0) + (body.reservedSeeds ?? 0) <= body.quantity, {
+    path: ['reservedFood'],
+    message: 'Damaged and kept together cannot be more than the harvest.',
+  })
   .meta({ id: 'SaveHarvest' });
 export type SaveHarvestDto = z.infer<typeof SaveHarvestDto>;
 
@@ -122,13 +136,29 @@ export type ReserveYieldDto = z.infer<typeof ReserveYieldDto>;
 
 // ── Sales ──────────────────────────────────────────────────────────────
 
+const place = z.string().trim().min(1, 'Required.').max(80);
+export const BuyerLocationDto = z
+  .object({ province: place, district: place, sector: place, cell: place, village: place })
+  .meta({ id: 'BuyerLocation' });
+export type BuyerLocationDto = z.infer<typeof BuyerLocationDto>;
+
+export const SaleTaxDto = z.object({ name: z.string(), amount: z.number() }).meta({ id: 'SaleTax' });
+
 export const SaveSaleDto = z
   .object({
     member: z.string().trim().max(120).default(''),
+    /** What is sold: a validated harvest, or an approved contribution. Exactly one of the two. */
+    harvestId: z.string().trim().max(64).default(''),
+    contributionId: z.string().trim().max(64).default(''),
     productId: z.string().trim().min(1, 'Choose the product.'),
     date: isoDay,
     buyer: z.string().trim().min(2, 'Enter the buyer.').max(160),
-    /** kg; at most the producer's stock (validated harvest on their own land, less what they kept back and sold). */
+    buyerPhone: z
+      .string()
+      .trim()
+      .regex(/^\+?[\d\s]{9,16}$/, 'Enter a telephone number, e.g. 0788 123 456.'),
+    buyerLocation: BuyerLocationDto,
+    /** kg; at most what is left of the harvest or contribution, and the producer's stock. */
     quantity: positive('quantity in kg'),
     /** Unit price in RWF. */
     price: money.refine((value) => value > 0, 'Enter the unit price.'),
@@ -140,6 +170,10 @@ export const SaveSaleDto = z
     paymentMethod: z.union([z.enum(PAYMENT_METHODS), z.literal('')]).optional(),
     /** Older clients: "Unpaid" or the method of a sale paid in full. */
     payment: z.enum(SALE_PAYMENTS).optional(),
+  })
+  .refine((body) => !body.harvestId || !body.contributionId, {
+    path: ['contributionId'],
+    message: 'Sell from a harvest or from a contribution, not both.',
   })
   .meta({ id: 'SaveSale' });
 export type SaveSaleDto = z.infer<typeof SaveSaleDto>;
@@ -154,7 +188,24 @@ export const SalePaymentDto = z
   .meta({ id: 'SalePayment' });
 export type SalePaymentDto = z.infer<typeof SalePaymentDto>;
 
+/** The accountant or cashier confirms what the buyer paid, or sends the sale back. */
+export const VerifySalePaymentDto = z
+  .object({
+    decision: z.enum(['confirmed', 'return']),
+    /** RWF that really came in: must match the sale to confirm it. */
+    amountReceived: money,
+    /** Required to return. */
+    comment: z.string().trim().max(1000).default(''),
+  })
+  .meta({ id: 'VerifySalePayment' });
+export type VerifySalePaymentDto = z.infer<typeof VerifySalePaymentDto>;
+
 // ── Shared steps ───────────────────────────────────────────────────────
+
+export const ClosePlanDto = z
+  .object({ reason: z.string().trim().min(5, 'Say why the plan closes before its last month.').max(1000) })
+  .meta({ id: 'ClosePlan' });
+export type ClosePlanDto = z.infer<typeof ClosePlanDto>;
 
 export const CancelRecordDto = z
   .object({ reason: z.string().trim().min(5, 'Give the reason for cancelling.').max(1000) })
@@ -251,7 +302,12 @@ export const PlanDto = recordMetaSchema
     /** True once the plan's harvest was completed: it takes no more batches. */
     harvestComplete: z.boolean(),
     ...review,
-    status: z.enum(['Pending validation', 'Validated', 'Returned', 'Cancelled']),
+    /** Open until the plan's last month is over (or someone closes it); harvests go on Closed plans. */
+    status: z.enum(PLAN_STATUSES),
+    /** When and by whom it closed ('DCS' when its months ended); '' while open. */
+    closedAt: z.string(),
+    closedBy: z.string(),
+    closeReason: z.string(),
   })
   .meta({ id: 'ProductionPlan' });
 
@@ -265,6 +321,7 @@ export const HarvestDto = recordMetaSchema
     product: z.string(),
     date: z.string(),
     batch: z.string(),
+    mode: z.enum(HARVEST_MODES),
     grade: z.string(),
     /** Land harvested in this batch, ha (0 on batches recorded before it). */
     area: z.number(),
@@ -287,8 +344,13 @@ export const SaleDto = recordMetaSchema
     member: z.string(),
     productId: z.string(),
     product: z.string(),
+    /** What was sold ('' on sales recorded before it was asked). */
+    harvestId: z.string(),
+    contributionId: z.string(),
     date: z.string(),
     buyer: z.string(),
+    buyerPhone: z.string(),
+    buyerLocation: BuyerLocationDto.nullable(),
     quantity: z.number(),
     price: z.number(),
     amount: z.number(),
@@ -299,7 +361,16 @@ export const SaleDto = recordMetaSchema
     paymentMethod: z.union([z.enum(PAYMENT_METHODS), z.literal('')]),
     /** Older clients: "Unpaid" or the method. */
     payment: z.string(),
+    /** The accountant or cashier who confirmed the payment, and when. */
+    paymentVerifiedBy: z.string(),
+    paymentVerifiedAt: z.string(),
+    /** What they said about it, e.g. why the payment must be corrected. */
+    paymentNote: z.string(),
     ...review,
+    /** Supervisory Committee member who verified it; the Board approves only then. */
+    verifiedBy: z.string(),
+    /** Fixed when the sale is approved; absent before. */
+    taxes: z.array(SaleTaxDto).optional(),
     status: z.enum(['Pending validation', 'Validated', 'Returned', 'Cancelled']),
   })
   .meta({ id: 'Sale' });
@@ -338,6 +409,24 @@ export const UnsoldYieldDto = z
     offered: z.number(),
   })
   .meta({ id: 'UnsoldYield' });
+
+/** A harvest with yield nobody bought yet, with the last price of the product. */
+export const MarketLinkageDto = z
+  .object({
+    harvestId: z.string(),
+    cooperativeId: z.string(),
+    cooperative: z.string(),
+    member: z.string(),
+    crop: z.string(),
+    /** For sale, sold and left, kg. */
+    availableKg: z.number(),
+    soldKg: z.number(),
+    unsoldKg: z.number(),
+    /** The last sale of the product in the cooperative, else the price its plan expected; 0 when unknown. */
+    lastPriceRwf: z.number(),
+    estimatedValueRwf: z.number(),
+  })
+  .meta({ id: 'MarketLinkage' });
 
 export const MarketDto = z
   .object({ offers: z.array(MarketOfferDto), unsold: z.array(UnsoldYieldDto) })
@@ -432,10 +521,11 @@ export const ProductionDashboardDto = z
     loss: z.number(),
     sold: z.number(),
     salesValue: z.number(),
+    /** `plans` counts open plans: plans are not validated any more. */
     pendingValidation: z.object({ plans: z.number(), harvests: z.number(), sales: z.number() }),
     byValueChain: z.array(z.object({ name: z.string(), planned: z.number(), harvested: z.number() })),
     bySeason: z.array(z.object({ season: z.string(), planned: z.number(), harvested: z.number() })),
-    /** Individual production: plan against harvest per producer. */
+    /** Plan against harvest per producer: everyone's for those who see members' details, else one's own. */
     byMember: z.array(z.object({ member: z.string(), planned: z.number(), harvested: z.number(), sold: z.number() })),
   })
   .meta({ id: 'ProductionDashboard' });

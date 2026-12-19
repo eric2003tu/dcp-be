@@ -3,6 +3,8 @@ import { PrismaService } from '../database/prisma.service.js';
 import { ActorService } from '../access/actor.service.js';
 import { scopeWhere } from '../common/actor.js';
 import { num, round2 } from '../common/money.js';
+import { planStatus } from './plan-state.js';
+import { RecordsService } from './records.service.js';
 
 /** Matrix: "View production dashboard (planned vs overall or individual harvest, individual plans, total sales)". */
 @Injectable()
@@ -10,11 +12,13 @@ export class ProductionDashboardService {
   constructor(
     private readonly db: PrismaService,
     private readonly actors: ActorService,
+    private readonly records: RecordsService,
   ) {}
 
   async overview() {
     const actor = await this.actors.authorize('production.dashboard.view', 'production.plan.view');
     const where = scopeWhere(actor.scope);
+    const reach = await this.records.reportReach('plan', actor);
     const [plans, harvests, sales] = await Promise.all([
       this.db.plan.findMany({ where: { ...where, status: { not: 'Cancelled' } } }),
       this.db.harvest.findMany({ where: { ...where, status: { not: 'Cancelled' } } }),
@@ -44,13 +48,14 @@ export class ProductionDashboardService {
       sold: round2(sales.reduce((sum, s) => sum + s.quantity, 0)),
       salesValue: round2(sales.reduce((sum, s) => sum + num(s.amount), 0)),
       pendingValidation: {
-        plans: plans.filter((p) => p.status === 'Pending validation').length,
+        plans: plans.filter((p) => planStatus(p) === 'Open').length,
         harvests: harvests.filter((h) => h.status === 'Pending validation').length,
         sales: sales.filter((s) => s.status === 'Pending validation').length,
       },
       byValueChain: [...group((p) => p.valueChain).entries()].map(([name, entry]) => ({ name, ...entry })),
       bySeason: [...group((p) => p.season).entries()].map(([season, entry]) => ({ season, ...entry })),
       byMember: [...group((p) => p.member).entries()]
+        .filter(([member]) => reach === 'all' || (reach === 'own' && member === actor.name))
         .map(([member, entry]) => ({ member, ...entry, sold: soldBy.get(member) ?? 0 }))
         .sort((a, b) => b.planned - a.planned),
     };

@@ -11,10 +11,12 @@ import { RecordsService } from './records.service.js';
 import { ProductDto, ProductStatusDto, SaveProductDto } from './dto/catalogue.dto.js';
 import {
   CancelRecordDto,
+  ClosePlanDto,
   HarvestDto,
   HarvestReportDto,
   HarvestReportQueryDto,
   MarketDto,
+  MarketLinkageDto,
   MarketOfferDto,
   MarketOfferStatusDto,
   PlanDto,
@@ -32,10 +34,13 @@ import {
   SavePlanDto,
   SaveSaleDto,
   StockQueryDto,
+  VerifySalePaymentDto,
   type RecordKind,
 } from './dto/records.dto.js';
 
 const kindParam = z.enum(RECORD_KINDS);
+/** Plans are open or closed: nobody validates them. */
+const reviewedKind = z.enum(['harvest', 'sale']);
 const AnyRecord = z.object({ message: z.string(), record: z.union([PlanDto, HarvestDto, SaleDto]) });
 
 @ApiTags('Production · Plans, harvests and sales')
@@ -95,15 +100,15 @@ export class RecordsController {
   // ── Plans ──
 
   @Get('plans')
-  @Permission('production.plan.view', 'production.plan.create', 'production.plan.validate')
-  @ApiOperation({ summary: 'Production plans, with the validated harvest against each' })
+  @Permission('production.plan.details', 'production.plan.view', 'production.plan.create')
+  @ApiOperation({ summary: "Production plans, with the validated harvest against each (your own; everyone's for both committees and staff)" })
   @ApiResult(PlanDto, { isArray: true })
   plans() {
     return this.records.plans();
   }
 
   @Get('plans/report')
-  @Permission('production.plan.view', 'production.plan.create', 'production.plan.validate', 'production.dashboard.view')
+  @Permission('production.plan.view', 'production.plan.create', 'production.dashboard.view')
   @ApiOperation({
     summary: 'Production plan report: land, inputs, labour and costs per plan',
     description:
@@ -128,17 +133,29 @@ export class RecordsController {
 
   @Patch('plans/:id')
   @Permission('production.plan.update')
-  @ApiOperation({ summary: 'Update a plan (not validated or cancelled ones); the same rules as recording one' })
+  @ApiOperation({ summary: 'Update an open plan (409 on a closed or cancelled one); the same rules as recording one' })
   @ApiResult(z.object({ message: z.string(), plan: PlanDto }))
   updatePlan(@Param('id', { schema: idParam }) id: string, @Body({ schema: SavePlanDto }) body: SavePlanDto) {
     return this.records.savePlan(id, body);
   }
 
+  @Post('plans/:id/close')
+  @HttpCode(200)
+  @Permission('production.plan.update')
+  @ApiOperation({
+    summary: 'Close an open plan before its last month, so its harvest can be recorded',
+    description: 'Plans close by themselves once their last month is over.',
+  })
+  @ApiResult(z.object({ message: z.string(), plan: PlanDto }))
+  closePlan(@Param('id', { schema: idParam }) id: string, @Body({ schema: ClosePlanDto }) body: ClosePlanDto) {
+    return this.records.closePlan(id, body.reason);
+  }
+
   // ── Harvests ──
 
   @Get('harvests')
-  @Permission('production.harvest.view', 'production.harvest.record', 'production.harvest.validate')
-  @ApiOperation({ summary: 'Harvests (your own, or everyone’s for validators and staff)' })
+  @Permission('production.harvest.details', 'production.harvest.view', 'production.harvest.record', 'production.harvest.validate')
+  @ApiOperation({ summary: 'Harvests (your own; everyone’s for both committees and staff)' })
   @ApiResult(HarvestDto, { isArray: true })
   harvests() {
     return this.records.harvests();
@@ -159,9 +176,9 @@ export class RecordsController {
   @Post('harvests')
   @Permission('production.harvest.record', 'production.harvest.record-batch')
   @ApiOperation({
-    summary: 'Record a harvest at once (complete) or a batch (in progress)',
+    summary: 'Record a harvest at once (complete) or a batch (in progress), on a closed plan',
     description:
-      'The batches of a plan cover at most its land (400 on `area` otherwise). Completing is refused until they cover all of it (409) and happens by itself when they do; it sends every batch of the plan for validation, and the plan then takes no new batch (409).',
+      'Only on a closed plan (409 while it is open). The batches of a plan cover at most its land (400 on `area` otherwise). The harvest is complete with `mode: "Once"`, with `complete: true`, or when the batches cover the land: every batch then goes for validation, none changes any more and the plan takes no new one (409).',
   })
   @ApiResult(z.object({ message: z.string(), harvest: HarvestDto }), { status: 201 })
   createHarvest(@Body({ schema: SaveHarvestDto }) body: SaveHarvestDto) {
@@ -170,7 +187,7 @@ export class RecordsController {
 
   @Patch('harvests/:id')
   @Permission('production.harvest.update')
-  @ApiOperation({ summary: 'Update a harvest in progress, or mark it complete' })
+  @ApiOperation({ summary: 'Update a harvest in progress or returned, or mark it complete (409 once it is complete)' })
   @ApiResult(z.object({ message: z.string(), harvest: HarvestDto }))
   updateHarvest(@Param('id', { schema: idParam }) id: string, @Body({ schema: SaveHarvestDto }) body: SaveHarvestDto) {
     return this.records.saveHarvest(id, body);
@@ -191,15 +208,15 @@ export class RecordsController {
   // ── Sales ──
 
   @Get('sales')
-  @Permission('production.sale.view', 'production.sale.record', 'production.sale.validate')
-  @ApiOperation({ summary: 'Sales (your own, or everyone’s for validators and staff)' })
+  @Permission('production.sale.details', 'production.sale.view', 'production.sale.record', 'production.sale.validate')
+  @ApiOperation({ summary: 'Sales (your own; everyone’s for both committees and staff)' })
   @ApiResult(SaleDto, { isArray: true })
   sales() {
     return this.records.sales();
   }
 
   @Get('stock')
-  @Permission('production.sale.record', 'production.sale.view', 'production.sale.validate')
+  @Permission('production.sale.record', 'production.sale.view', 'production.sale.details', 'production.sale.validate')
   @ApiOperation({ summary: "A producer's validated stock of a product (what can still be sold)" })
   @ApiResult(z.object({ member: z.string(), productId: z.string(), product: z.string(), stock: z.number() }))
   stock(@Query({ schema: StockQueryDto }) query: StockQueryDto) {
@@ -209,9 +226,9 @@ export class RecordsController {
   @Post('sales')
   @Permission('production.sale.record')
   @ApiOperation({
-    summary: 'Record a sale (at most the producer’s stock)',
+    summary: 'Record a sale of a validated harvest or of an approved contribution',
     description:
-      'Stock: validated harvest on the producer’s own land, less what is kept back and sold. Payment: `paymentStatus` (Paid, Partially paid, Not paid, Pending), `amountPaid` and `paymentMethod`; older clients may still send `payment`.',
+      'Exactly one of `harvestId` and `contributionId`; at most what is left of it, and of the producer’s stock (validated harvest on their own land, less what is kept back and sold). Payment: `paymentStatus` (Paid, Partially paid, Not paid, Pending), `amountPaid` and `paymentMethod`; older clients may still send `payment`.',
   })
   @ApiResult(z.object({ message: z.string(), sale: SaleDto }), { status: 201 })
   createSale(@Body({ schema: SaveSaleDto }) body: SaveSaleDto) {
@@ -220,7 +237,7 @@ export class RecordsController {
 
   @Patch('sales/:id')
   @Permission('production.sale.update')
-  @ApiOperation({ summary: 'Update a sale waiting for validation or returned' })
+  @ApiOperation({ summary: 'Update a sale waiting for approval or returned; the Committee verifies it again' })
   @ApiResult(z.object({ message: z.string(), sale: SaleDto }))
   updateSale(@Param('id', { schema: idParam }) id: string, @Body({ schema: SaveSaleDto }) body: SaveSaleDto) {
     return this.records.saveSale(id, body);
@@ -235,10 +252,39 @@ export class RecordsController {
     return this.records.recordPayment(id, body);
   }
 
+  @Post('sales/:id/verify')
+  @HttpCode(200)
+  @Permission('production.sale.verify')
+  @ApiOperation({ summary: 'Supervisory Committee: verify a sale (never one’s own) before the Board approves it' })
+  @ApiResult(z.object({ message: z.string(), sale: SaleDto }))
+  verifySale(@Param('id', { schema: idParam }) id: string) {
+    return this.records.verifySale(id);
+  }
+
+  @Post('sales/:id/verify-payment')
+  @HttpCode(200)
+  @Permission('production.sale.verify-payment')
+  @ApiOperation({
+    summary: 'Accountant or cashier: confirm what the buyer paid, or send the sale back',
+    description: 'Never whoever recorded the sale. The amount received must be the one recorded; a payment that changes is confirmed again.',
+  })
+  @ApiResult(z.object({ message: z.string(), sale: SaleDto }))
+  verifySalePayment(@Param('id', { schema: idParam }) id: string, @Body({ schema: VerifySalePaymentDto }) body: VerifySalePaymentDto) {
+    return this.records.verifyPayment(id, body);
+  }
+
   // ── Market linkage ──
 
+  @Get('market-linkage')
+  @Permission('production.market-linkage.view')
+  @ApiOperation({ summary: 'Harvests with unsold yield, the largest first, with the last price of the product' })
+  @ApiResult(MarketLinkageDto, { isArray: true })
+  marketLinkage() {
+    return this.market.linkage();
+  }
+
   @Get('market')
-  @Permission('production.market.view', 'production.market.offer')
+  @Permission('production.market-linkage.view', 'production.market.view', 'production.sale.record')
   @ApiOperation({ summary: 'Market linkage: offers of unsold yield, and what each producer has not sold yet' })
   @ApiResult(MarketDto)
   marketOffers() {
@@ -246,7 +292,7 @@ export class RecordsController {
   }
 
   @Post('market')
-  @Permission('production.market.offer')
+  @Permission('production.sale.record')
   @ApiOperation({ summary: 'Offer unsold yield to buyers (at most the stock not already offered)' })
   @ApiResult(z.object({ message: z.string(), offer: MarketOfferDto }), { status: 201 })
   offer(@Body({ schema: SaveMarketOfferDto }) body: SaveMarketOfferDto) {
@@ -255,7 +301,7 @@ export class RecordsController {
 
   @Post('market/:id/status')
   @HttpCode(200)
-  @Permission('production.market.offer')
+  @Permission('production.sale.record')
   @ApiOperation({ summary: 'Close an open offer: sold (then record the sale) or withdrawn' })
   @ApiResult(z.object({ message: z.string(), offer: MarketOfferDto }))
   offerStatus(@Param('id', { schema: idParam }) id: string, @Body({ schema: MarketOfferStatusDto }) body: MarketOfferStatusDto) {
@@ -267,7 +313,7 @@ export class RecordsController {
   @Post(':kind/:id/cancel')
   @HttpCode(200)
   @Permission('production.plan.cancel', 'production.harvest.cancel', 'production.sale.cancel')
-  @ApiOperation({ summary: 'Cancel a plan, harvest or sale (not a validated one)' })
+  @ApiOperation({ summary: 'Cancel an open plan, a harvest not complete yet or a sale not approved yet' })
   @ApiResult(AnyRecord)
   cancel(
     @Param('kind', { schema: kindParam }) kind: RecordKind,
@@ -279,11 +325,14 @@ export class RecordsController {
 
   @Post(':kind/:id/review')
   @HttpCode(200)
-  @Permission('production.plan.validate', 'production.harvest.validate', 'production.sale.validate')
-  @ApiOperation({ summary: 'Validate or return a plan, harvest or sale (never your own)' })
+  @Permission('production.harvest.validate', 'production.sale.validate')
+  @ApiOperation({
+    summary: 'Validate or return a harvest or a sale (never your own)',
+    description: 'A sale only once the Supervisory Committee has verified it (409 otherwise); approving it fixes its taxes from the quantity sold.',
+  })
   @ApiResult(AnyRecord)
   review(
-    @Param('kind', { schema: kindParam }) kind: RecordKind,
+    @Param('kind', { schema: reviewedKind }) kind: 'harvest' | 'sale',
     @Param('id', { schema: idParam }) id: string,
     @Body({ schema: ReviewRecordDto }) body: ReviewRecordDto,
   ) {
