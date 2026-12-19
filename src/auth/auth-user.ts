@@ -20,6 +20,8 @@ export type AuthUser = {
   lastLoginAt: Date | null;
   createdAt: Date;
   createdById: string | null;
+  /** The session of this request (the token's `sid`); none on tokens issued before sessions were kept. */
+  sessionId?: string;
 };
 
 declare module '@nestjs/authentication' {

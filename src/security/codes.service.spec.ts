@@ -3,7 +3,8 @@ import type { AuditService } from '../audit/audit.service.js';
 import type { PrismaService } from '../database/prisma.service.js';
 import type { Notifier } from '../notifications/notifier.service.js';
 import type { Env } from '../config/env.js';
-import { CodesService, maskEmail, MAX_ATTEMPTS, StepUpRequired } from './codes.service.js';
+import { CodesService, MAX_ATTEMPTS, StepUpRequired } from './codes.service.js';
+import { maskEmail } from './one-time-code.js';
 
 type Row = {
   id: string;

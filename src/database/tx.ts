@@ -14,11 +14,15 @@ const LOCKABLE = {
   Announcement: 'id',
   Meeting: 'id',
   Minutes: 'id',
+  RuleDocument: 'id',
   Election: 'id',
+  ElectionPlan: 'id',
   Member: 'id',
   ShareOffer: 'id',
   SharePayment: 'id',
   SharePayout: 'id',
+  ShareCommitment: 'id',
+  ShareValueChange: 'id',
   Cooperative: 'id',
   BankAccount: 'id',
   Transaction: 'id',
@@ -26,6 +30,10 @@ const LOCKABLE = {
   Plan: 'id',
   Harvest: 'id',
   Sale: 'id',
+  MarketProduct: 'id',
+  PurchaseRequest: 'id',
+  ProductionContribution: 'id',
+  ProductionConsolidation: 'id',
   Product: 'id',
   CoopValueChain: 'id',
   ComplianceCase: 'ref',
@@ -36,6 +44,7 @@ const LOCKABLE = {
   ProfitStatement: 'id',
   BalanceSheet: 'id',
   LedgerEntry: 'id',
+  DividendYear: 'id',
   Account: 'id',
 } as const;
 
@@ -54,6 +63,12 @@ export async function lockRow(tx: Tx, table: Lockable, id: string): Promise<bool
   return rows.length > 0;
 }
 
+/** Locks several rows of a table, in id order so two lists never deadlock. */
+export async function lockRows(tx: Tx, table: Lockable, ids: string[]): Promise<void> {
+  const column = Prisma.raw(`"${LOCKABLE[table]}"`);
+  await tx.$queryRaw(Prisma.sql`SELECT 1 FROM ${Prisma.raw(`"${table}"`)} WHERE ${column} = ANY(${ids}) ORDER BY ${column} FOR UPDATE`);
+}
+
 /**
  * Serialises work on a key that has no row yet (e.g. "the open share offer of
  * cooperative X"): a transaction-scoped advisory lock.
@@ -64,11 +79,16 @@ export async function lockKey(tx: Tx, key: string): Promise<void> {
 
 /** Next value of a named sequence, atomically (one upsert). */
 export async function nextValue(db: Db, key: string, start = 0): Promise<number> {
+  return nextValues(db, key, 1, start);
+}
+
+/** Takes `count` values of a named sequence at once; returns the first of them. */
+export async function nextValues(db: Db, key: string, count: number, start = 0): Promise<number> {
   const rows = await db.$queryRaw<{ value: number }[]>`
-    INSERT INTO "Counter" ("key", "value") VALUES (${key}, ${start + 1})
-    ON CONFLICT ("key") DO UPDATE SET "value" = "Counter"."value" + 1
+    INSERT INTO "Counter" ("key", "value") VALUES (${key}, ${start + count})
+    ON CONFLICT ("key") DO UPDATE SET "value" = "Counter"."value" + ${count}
     RETURNING "value"`;
-  return Number(rows[0]!.value);
+  return Number(rows[0]!.value) - count + 1;
 }
 
 /** A reference such as `MTG-2026-004`: prefix, year and a sequence per prefix and year. */

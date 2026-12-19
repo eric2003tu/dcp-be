@@ -257,15 +257,16 @@ export const activities: Activity[] = [
     "compliance",
     "compliance.request.create",
     "Submit an audit or inspection request, or a dispute",
-    // Project owner, 2026-12-02: the ordinary member only has the matrix modules (no Compliance).
-    { yes: [...BOARD_AND_SC, ...STAFF] },
+    // Project owner, 2026-12-05: members request audits, inspections and arbitration again
+    // (previous compliance matrix restored). RCA reviews stay closed to them.
+    { yes: [...COOP_PEOPLE, ...STAFF] },
     { note: "Evidence can be attached. An allegation is not a proven finding." },
   ),
   activity(
     "compliance",
     "compliance.case.view",
     "View audit, inspection and arbitration cases",
-    { own: [14, 15, 16, 17, 18], all: [2, 3, 4, 5, 6, 7, 8, 11, 13] },
+    { own: [1, 14, 15, 16, 17, 18], all: [2, 3, 4, 5, 6, 7, 8, 11, 13] },
     {
       roleNotes: {
         "rca-staff": "All cooperatives (oversight).",
@@ -281,6 +282,14 @@ export const activities: Activity[] = [
       note: "Supervisory Committee. A member who is a party, witness or conflicted must recuse.",
       roleNotes: { "sc-vice-chairperson": IN_ABSENCE },
     },
+  ),
+  // Roles review (docs/API_REQUESTS_ROLES.md R1), levels from APPLY_MATRIX_CHECKLIST.md section 3.
+  activity(
+    "compliance",
+    "compliance.request.decide",
+    "Accept or reject a request (reason required)",
+    { yes: [6, 11], deputy: [7] },
+    { roleNotes: { "sc-vice-chairperson": IN_ABSENCE } },
   ),
   // Added by the project owner (not in the mockup): the committee's report is
   // written in DCS by the SC Secretary, reviewed by another committee member,
@@ -344,7 +353,7 @@ export const activities: Activity[] = [
     { note: "Meeting date, quorum, resolution number and signed minutes." },
   ),
   activity("compliance", "compliance.action.view", "View corrective actions", {
-    all: [...BOARD_AND_SC, 11, ...STAFF],
+    all: [...COOP_PEOPLE, 11, ...STAFF],
   }),
   activity(
     "compliance",
@@ -368,10 +377,36 @@ export const activities: Activity[] = [
   activity("governance", "governance.vote.results.view", "View vote results", {
     yes: range(1, 12),
   }),
-  activity("governance", "governance.term-limit.set", "Set vote term limit", { yes: ADMIN }),
-  activity("governance", "governance.leader-criteria.set", "Set criteria for leaders to be voted", {
-    yes: ADMIN,
+  // Item 12 (docs/matrix-changes.md): RCA staff set the national election rules too.
+  activity("governance", "governance.term-limit.set", "Set vote term limit", {
+    yes: [11, ...ADMIN],
   }),
+  activity("governance", "governance.leader-criteria.set", "Set criteria for leaders to be voted", {
+    yes: [11, ...ADMIN],
+  }),
+  // Item 12: rules and regulations documents (law, model bylaws, each cooperative's bylaws).
+  activity(
+    "governance",
+    "governance.rules.view",
+    "View rules and regulations documents",
+    { yes: [...range(2, 8), 13], all: [9, 10, 11, 12] },
+    {
+      note: "Cooperative leaders and the Manager see their cooperative's documents and the national ones.",
+    },
+  ),
+  activity(
+    "governance",
+    "governance.rules.cooperative",
+    "Upload and manage the cooperative's rules and regulations (bylaws, internal rules)",
+    { yes: [2, 4, 11, 12], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  activity(
+    "governance",
+    "governance.rules.national",
+    "Upload national governance rules and regulations (law, RCA regulations, model bylaws)",
+    { yes: [11, 12] },
+  ),
   activity(
     "governance",
     "governance.election.plan",
@@ -393,6 +428,24 @@ export const activities: Activity[] = [
     { yes: [2, 3], deputy: range(4, 11) },
     { note: IN_ABSENCE },
   ),
+  // Item 14 (docs/matrix-changes.md, 2026-12-09): the plan chain. The BOD
+  // Secretary plans and sends it to the Supervisory Committee, which receives it,
+  // verifies the criteria and sends it to the Chair; the Chair approves and
+  // publishes it, or sends it back to the Committee (changed 2026-12-09).
+  activity(
+    "governance",
+    "governance.election.verify",
+    "Receive an election plan, verify its criteria and send it to the Chair",
+    { yes: [6, 7, 8] },
+    { note: "Supervisory Committee." },
+  ),
+  activity(
+    "governance",
+    "governance.election.approve",
+    "Approve and publish an election plan, or send it back to the Supervisory Committee",
+    { yes: [2], deputy: [3] },
+    { note: IN_ABSENCE },
+  ),
   activity("governance", "governance.election.view", "View election plan or schedule", {
     yes: range(1, 11),
   }),
@@ -409,6 +462,16 @@ export const activities: Activity[] = [
     "Invite members to an election",
     { yes: [2, 3], deputy: range(4, 11) },
     { note: IN_ABSENCE },
+  ),
+  // Item 17 (docs/matrix-changes.md, 2026-12-09): the results follow the plan
+  // chain. The Supervisory Committee checks the count and sends the results to
+  // the Chair; only the Chair publishes them.
+  activity(
+    "governance",
+    "governance.results.verify",
+    "Check the vote count after voting closes and send the results to the Chair",
+    { yes: [6, 7, 8] },
+    { note: "Supervisory Committee." },
   ),
   activity("governance", "governance.election.announce", "Consolidate and announce results", {
     yes: [9],
@@ -429,15 +492,30 @@ export const activities: Activity[] = [
     { note: "BOD Secretary." },
   ),
   // Owner's rule: a member proposes a candidate (themself or another member)
-  // for a position while the election is being planned; a member proposed
-  // must accept, then the BOD Secretary accepts the proposal onto the list
-  // or declines it with a reason.
+  // for a position while the election is being planned; the BOD Secretary
+  // accepts the proposal onto the list or declines it with a reason.
+  // Item 13 (docs/matrix-changes.md, 2026-12-09, revised the same day): every
+  // member of the cooperative, Board and Supervisory Committee members too, as
+  // members. A member who applies for a position cannot suggest someone else
+  // for that position, and the Secretary does not decide on their own proposal.
   activity(
     "governance",
     "governance.candidates.nominate",
-    "Propose a candidate for a position",
+    "Apply as a candidate, or suggest a member, for a position",
     { yes: range(1, 8) },
-    { note: "Members of the cooperative, while the election is being planned." },
+    {
+      note: "Every member of the cooperative (Board and Supervisory Committee members too), once the Chair has approved and published the election plan.",
+    },
+  ),
+  // Item 15 (docs/matrix-changes.md, 2026-12-09): the Supervisory Committee
+  // checks every applicant against the criteria, approves or rejects them,
+  // sends the list to the Chair, and checks the vote count.
+  activity(
+    "governance",
+    "governance.candidates.check",
+    "Check candidates against the criteria, approve or reject them, and send the list to the Chair",
+    { yes: [6, 7, 8] },
+    { note: "Supervisory Committee." },
   ),
   activity(
     "governance",
@@ -458,21 +536,39 @@ export const activities: Activity[] = [
     "Review candidates: approve each one or raise a claim",
     { yes: [11] },
   ),
+  // Election plan flow (docs/governance-frontend-plan.md, G1-G17): what
+  // candidates must bring, and the appeals of those the Committee did not accept.
+  activity(
+    "governance",
+    "governance.requirements.save",
+    "Set the requirements candidates must meet for each position",
+    { yes: [...ADMIN] },
+  ),
+  activity(
+    "governance",
+    "governance.appeal.decide",
+    "Receive and decide the appeals of election candidates",
+    { yes: [2, 9, 11] },
+    { note: "The Board Chair, RCA staff and the district business officer." },
+  ),
   activity("governance", "governance.term-countdown.view", "View term limit countdown", {
     yes: range(1, 12),
   }),
+  // Item 16 (docs/matrix-changes.md, 2026-12-09): the meeting workflow. The
+  // BOD Secretary creates the meeting, builds the timed agenda and sends it to
+  // the Chairperson; after that every status comes from the Chairperson.
   activity(
     "governance",
     "governance.meeting.schedule",
-    "Schedule a general assembly meeting",
-    { yes: [2], deputy: range(3, 11) },
-    { note: IN_ABSENCE },
+    "Create a meeting, build its agenda and send it to the Chairperson",
+    { yes: [4] },
+    { note: "BOD Secretary." },
   ),
   activity(
     "governance",
     "governance.meeting.update",
-    "Update a general assembly meeting schedule",
-    { yes: [2], deputy: range(3, 11) },
+    "Change a published meeting, start it, mark it held or cancel it",
+    { yes: [2], deputy: [3] },
     { note: IN_ABSENCE },
   ),
   activity("governance", "governance.meeting.view", "View general assembly meeting schedule", {
@@ -481,8 +577,8 @@ export const activities: Activity[] = [
   activity(
     "governance",
     "governance.meeting.invite",
-    "Send meeting invitations",
-    { yes: [2], deputy: range(3, 11) },
+    "Verify a meeting, approve and publish it (sends the invitations), or send it back",
+    { yes: [2], deputy: [3] },
     { note: IN_ABSENCE },
   ),
   activity("governance", "governance.invitation.view", "View meeting invitation", {
@@ -492,14 +588,14 @@ export const activities: Activity[] = [
     "governance",
     "governance.meeting.postpone",
     "Postpone a meeting",
-    { yes: [2], deputy: range(3, 11) },
+    { yes: [2], deputy: [3] },
     { note: IN_ABSENCE },
   ),
   activity(
     "governance",
     "governance.meeting.resume",
     "Resume a meeting",
-    { yes: [2, 12], deputy: range(3, 11) },
+    { yes: [2, 12], deputy: [3] },
     { note: IN_ABSENCE },
   ),
   activity(
@@ -508,7 +604,8 @@ export const activities: Activity[] = [
     "Accept a meeting invitation",
     { yes: [1], conditional: range(2, 8) },
     {
-      note: "Leaders can respond only to invitations they did not send.",
+      // Owner, 2026-12-11 (docs/matrix-changes.md item 16).
+      note: "Everyone invited responds, the Chairperson who published the meeting too.",
     },
   ),
   activity(
@@ -517,7 +614,8 @@ export const activities: Activity[] = [
     "Decline a meeting invitation (with reason)",
     { yes: [1], conditional: range(2, 8) },
     {
-      note: "Leaders can respond only to invitations they did not send.",
+      // Owner, 2026-12-11 (docs/matrix-changes.md item 16).
+      note: "Everyone invited responds, the Chairperson who published the meeting too.",
     },
   ),
   activity("governance", "governance.attendee.verify", "Verify attendees", { yes: [6, 7, 8] }),
@@ -532,16 +630,21 @@ export const activities: Activity[] = [
     "governance",
     "governance.minutes.take",
     "Take minutes (resolutions)",
-    // Changed by the project owner: every Board member may take minutes (the
-    // PDF matrix had the BOD Secretary only); the SC Secretary when the Board is absent.
-    { yes: [2, 3, 4, 5], deputy: [8] },
-    {
-      note: "Any Board member; the SC Secretary only when the Board is absent.",
-      roleNotes: { "sc-secretary": IN_ABSENCE },
-    },
+    // Item 16 (owner, 2026-12-10): only the BOD Secretary takes the minutes,
+    // with no stand-in.
+    { yes: [4] },
+    { note: "BOD Secretary only." },
   ),
   activity("governance", "governance.minutes.review", "Review minutes", { yes: [2, 3, 5, 6, 7] }),
-  activity("governance", "governance.minutes.update", "Update minutes", { yes: [2, 3, 5, 6, 7] }),
+  // Item 16: the minutes are written and corrected by the BOD Secretary only;
+  // the others review them and the Chair validates them.
+  activity(
+    "governance",
+    "governance.minutes.update",
+    "Update minutes",
+    { yes: [4] },
+    { note: "BOD Secretary only: corrects the draft or the minutes the Chair returned." },
+  ),
   activity(
     "governance",
     "governance.minutes.validate",
@@ -614,6 +717,32 @@ export const activities: Activity[] = [
     { yes: [2], deputy: range(3, 8) },
     { note: IN_ABSENCE },
   ),
+  // Owner's member registration workflow (PDF, 2026-12-13): the BOD Secretary
+  // registers members (one by one or from a file) and sends them to the
+  // Supervisory Committee, which verifies them (with the GA resolution) for
+  // the Board Chair, who approves, returns or rejects them and updates CMIS.
+  activity(
+    "membership",
+    "membership.member.submit",
+    "Register members and send them to the Supervisory Committee",
+    { yes: [4] },
+  ),
+  activity(
+    "membership",
+    "membership.member.sc-verify",
+    "Verify new members (with the GA resolution) and send them to the Board Chair",
+    { yes: [6, 7, 8] },
+  ),
+  activity(
+    "membership",
+    "membership.member.approve",
+    "Approve, return or reject new members (the whole list or one by one)",
+    { yes: [2], deputy: [3] },
+    { note: IN_ABSENCE },
+  ),
+  activity("membership", "membership.member.cmis-update", "Update CMIS with approved members", {
+    yes: [2],
+  }),
   activity(
     "membership",
     "membership.share-value.set",
@@ -636,6 +765,29 @@ export const activities: Activity[] = [
     "Verify that a share payment was received, or reject it",
     { yes: [2, 4], deputy: [3] },
     { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  // Owner's shares workflow (PDF, 2026-12-13): the member, or the Manager,
+  // Accountant or Cashier for a member, makes the share commitment and records
+  // payments with proof; the Supervisory Committee verifies them; the Board
+  // Chair approves, returns them to the Committee or rejects them.
+  activity(
+    "membership",
+    "membership.commitment.record",
+    "Record a member's share commitment and payments (with proof)",
+    { yes: [13, 14, 15] },
+  ),
+  activity(
+    "membership",
+    "membership.contribution.sc-verify",
+    "Verify share payments (with proof) and send them to the Board Chair",
+    { yes: [6, 7, 8] },
+  ),
+  activity(
+    "membership",
+    "membership.contribution.approve",
+    "Approve, return or reject share payments",
+    { yes: [2], deputy: [3] },
+    { note: IN_ABSENCE },
   ),
   activity("membership", "membership.contribution.full", "Contribute share capital at once", {
     yes: COOP_PEOPLE,
@@ -675,6 +827,27 @@ export const activities: Activity[] = [
       note: "A reason is required to reject. The member is notified.",
       roleNotes: { "bod-vice-chairperson": IN_ABSENCE },
     },
+  ),
+  // Roles review (docs/API_REQUESTS_ROLES.md R1), levels from APPLY_MATRIX_CHECKLIST.md section 3.
+  activity(
+    "membership",
+    "membership.refund.approve",
+    "Approve or reject a share refund",
+    { yes: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  activity(
+    "membership",
+    "membership.refund.pay",
+    "Pay an approved share refund",
+    { yes: [14] },
+  ),
+  activity(
+    "membership",
+    "membership.member.disable-overdue",
+    "Disable a member with overdue shares, or undo it",
+    { yes: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
   ),
   activity("membership", "membership.id.generate", "Generate membership ID", { own: COOP_PEOPLE }),
   activity("membership", "membership.id.view", "View membership ID", { own: COOP_PEOPLE }),
@@ -742,22 +915,74 @@ export const activities: Activity[] = [
     "Cancel a production plan",
     { conditional: [...COOP_PEOPLE, ...STAFF] },
     {
-      note: "Only plans that are not yet validated.",
+      note: "Only open plans (before the last month of their season).",
     },
   ),
-  // Changed by the project owner: the Vice-Chairperson validates when the
-  // Chairperson is absent or the record is the Chairperson's own.
+  // Owner's rule (2026-12-13): plans are not validated any more. A plan is
+  // open until the last month of its season, then closed.
+  // Owner's "Production plan work flow" (2026-12-14): staff consolidate the
+  // members' plans into one plan per season, the Supervisory Committee
+  // verifies it, the Board approves it; DCO and BDE view it. Both committees
+  // see every member's plan; members see their own and the totals only.
   activity(
     "production",
-    "production.plan.validate",
-    "Verify and validate production plans",
+    "production.plan.details",
+    "View every member's plan under the consolidated plan",
+    { all: [...range(2, 8), ...STAFF] },
+  ),
+  activity(
+    "production",
+    "production.plan.consolidated",
+    "View the consolidated production plan (totals, without members' details)",
+    { yes: [...range(1, 10), ...STAFF] },
+  ),
+  activity("production", "production.plan.consolidate", "Consolidate members' production plans", {
+    yes: STAFF,
+  }),
+  activity(
+    "production",
+    "production.plan.verify",
+    "Verify or return the consolidated production plan",
+    { yes: [6], deputy: [7, 8] },
+    { roleNotes: { "sc-vice-chairperson": IN_ABSENCE, "sc-secretary": IN_ABSENCE } },
+  ),
+  activity(
+    "production",
+    "production.plan.approve",
+    "Approve or return the consolidated production plan",
     { yes: [2], deputy: [3] },
-    {
-      roleNotes: {
-        "bod-vice-chairperson":
-          "When the Chairperson is absent or the plan is the Chairperson's own.",
-      },
-    },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  // Owner's "Harvest work flow" (2026-12-14): the same chain for harvests;
+  // only harvests marked complete are consolidated.
+  activity(
+    "production",
+    "production.harvest.details",
+    "View every member's harvest under the consolidated harvest",
+    { all: [...range(2, 8), ...STAFF] },
+  ),
+  activity(
+    "production",
+    "production.harvest.consolidated",
+    "View the consolidated harvest (totals, without members' details)",
+    { yes: [...range(1, 10), ...STAFF] },
+  ),
+  activity("production", "production.harvest.consolidate", "Consolidate complete harvests", {
+    yes: STAFF,
+  }),
+  activity(
+    "production",
+    "production.harvest.verify",
+    "Verify or return the consolidated harvest",
+    { yes: [6], deputy: [7, 8] },
+    { roleNotes: { "sc-vice-chairperson": IN_ABSENCE, "sc-secretary": IN_ABSENCE } },
+  ),
+  activity(
+    "production",
+    "production.harvest.approve",
+    "Approve or return the consolidated harvest",
+    { yes: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
   ),
   // Not in the PDF matrix: read-only list of harvests for RCA oversight.
   activity("production", "production.harvest.view", "View harvest records", {}, {}),
@@ -840,35 +1065,121 @@ export const activities: Activity[] = [
   activity("production", "production.crop.view", "View crops", {
     yes: [...COOP_PEOPLE, ...range(12, 18)],
   }),
-  // Not in the PDF matrix: read-only list of sales for RCA oversight.
-  // Project owner, 2026-12-02: the ordinary member does not record sales; they only view
-  // the cooperative's sales data.
-  activity("production", "production.sale.view", "View sales", { all: [1] }, {}),
+  // Owner's "Sales work flow process" (2026-12-17), in place of the rules of
+  // 2026-12-02 and 2026-12-06: members record and see their own sales, plus the
+  // cooperative's totals; staff record for any member and consolidate; the
+  // Supervisory Committee verifies; the Board approves; DCO and BDE view.
+  activity("production", "production.sale.view", "View sales", {
+    own: [1],
+    all: [...range(2, 8), ...STAFF],
+  }),
   activity("production", "production.sale.record", "Record sales", {
-    own: range(3, 8),
-    all: [2],
-    yes: [13],
-  }),
-  activity("production", "production.sale.update", "Update sales", {
-    own: range(3, 8),
-    all: [2],
-    yes: [13],
-  }),
-  activity("production", "production.sale.cancel", "Cancel sales", {
-    own: range(3, 8),
-    all: [2],
-    yes: [13],
-  }),
-  activity("production", "production.sale.validate", "Verify and validate sales", { all: [2, 13] }),
-  // Added by the project owner (not in the PDF matrix): market linkage. Producers offer
-  // the yield they have not sold; the cooperative and oversight staff link them with buyers.
-  activity("production", "production.market.view", "View market offers of unsold yield", {
-    yes: range(1, 11),
-    all: STAFF,
-  }),
-  activity("production", "production.market.offer", "Offer unsold yield to buyers", {
     own: [1, ...range(3, 8)],
     all: [2, ...STAFF],
+  }),
+  activity("production", "production.sale.update", "Update sales", {
+    own: [1, ...range(3, 8)],
+    all: [2, ...STAFF],
+  }),
+  activity("production", "production.sale.cancel", "Cancel sales", {
+    own: [1, ...range(3, 8)],
+    all: [2, ...STAFF],
+  }),
+  activity(
+    "production",
+    "production.sale.verify",
+    "Verify sales and the consolidated sales",
+    { yes: [6], deputy: [7, 8] },
+    { roleNotes: { "sc-vice-chairperson": IN_ABSENCE, "sc-secretary": IN_ABSENCE } },
+  ),
+  activity(
+    "production",
+    "production.sale.validate",
+    "Approve or return a sale",
+    { all: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  // Roles review (docs/API_REQUESTS_ROLES.md R1), levels from APPLY_MATRIX_CHECKLIST.md section 3.
+  activity(
+    "production",
+    "production.sale.verify-payment",
+    "Confirm the payment of a sale",
+    { yes: [14, 15] },
+  ),
+  activity(
+    "production",
+    "production.market-linkage.view",
+    "View unsold yield to link with buyers",
+    { yes: [13, 18], all: [2, 11] },
+  ),
+  activity(
+    "production",
+    "production.sale.details",
+    "View every member's sales under the consolidated sales",
+    { all: [...range(2, 8), ...STAFF] },
+  ),
+  activity(
+    "production",
+    "production.sale.consolidated",
+    "View the consolidated sales (totals, without members' details)",
+    { yes: [...range(1, 10), ...STAFF] },
+  ),
+  activity("production", "production.sale.consolidate", "Consolidate approved sales", {
+    yes: STAFF,
+  }),
+  activity(
+    "production",
+    "production.sale.approve",
+    "Approve or return the consolidated sales",
+    { yes: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  activity("production", "production.tax.set", "Set the types of tax on sales", { yes: ADMIN }),
+  // Owner's "Production Contribution Work flow" (2026-12-17).
+  activity("production", "production.contribution.view", "View production contributions", {
+    own: [1],
+    all: [...range(2, 10), ...STAFF],
+  }),
+  activity("production", "production.contribution.record", "Record a production contribution", {
+    own: [1, ...range(3, 8)],
+    all: [2, ...STAFF],
+  }),
+  activity("production", "production.contribution.update", "Update a production contribution", {
+    own: [1, 3, 4, 5],
+    all: [2, ...range(6, 8), ...STAFF],
+  }),
+  activity(
+    "production",
+    "production.contribution.verify",
+    "Verify or return a production contribution",
+    { yes: [6], deputy: [7, 8] },
+    { roleNotes: { "sc-vice-chairperson": IN_ABSENCE, "sc-secretary": IN_ABSENCE } },
+  ),
+  activity(
+    "production",
+    "production.contribution.approve",
+    "Approve, return or reject a production contribution",
+    { yes: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  // Item 18 (owner, 2026-12-12): market linkage. Visitors with a buyer account
+  // ask to buy what cooperatives put on the market; the cooperative answers.
+  activity(
+    "production",
+    "production.market.view",
+    "View the cooperative's market offers and buyers' requests",
+    {
+      yes: [2, 13, 18],
+    },
+  ),
+  activity(
+    "production",
+    "production.market.publish",
+    "Put products on the market, change or withdraw them",
+    { yes: [2, 13, 18] },
+  ),
+  activity("production", "production.market.respond", "Accept or decline buyers' requests", {
+    yes: [2, 13, 18],
   }),
 
   // ── Finance ────────────────────────────────────────────────────────
@@ -883,6 +1194,21 @@ export const activities: Activity[] = [
   ),
   // Not in the PDF matrix: read-only bank accounts for RCA oversight.
   activity("finance", "finance.bank-account.view", "View bank accounts", {}, {}),
+  // Roles review (docs/API_REQUESTS_ROLES.md R1), levels from APPLY_MATRIX_CHECKLIST.md section 3.
+  activity(
+    "finance",
+    "finance.bank-account.approve",
+    "Approve a bank account and its signatories",
+    { yes: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  activity(
+    "finance",
+    "finance.expense.authorise",
+    "Authorise an expense before payment",
+    { yes: [13], conditional: [2] },
+    { roleNotes: { "bod-chairperson": "Above the cooperative's expense approval limit." } },
+  ),
   activity("finance", "finance.income.record", "Record income transactions", { yes: [13] }),
   activity("finance", "finance.income.update", "Update income transactions", { yes: [13] }),
   activity("finance", "finance.income.validate", "Verify and validate income transactions", {
@@ -927,6 +1253,26 @@ export const activities: Activity[] = [
   activity("finance", "finance.profit.calculate", "Auto-calculate profits", { yes: [13, 14, 15] }),
   activity("finance", "finance.profit.validate", "Verify and validate profits", { yes: [2] }),
   activity("finance", "finance.profit.view", "View profits", { yes: [...COOP_PEOPLE, ...STAFF] }),
+  // Roles review (docs/API_REQUESTS_ROLES.md R1), levels from APPLY_MATRIX_CHECKLIST.md section 3.
+  activity(
+    "finance",
+    "finance.dividend.calculate",
+    "Calculate dividends (at least 30% of profit)",
+    { yes: [14] },
+  ),
+  activity(
+    "finance",
+    "finance.dividend.approve",
+    "Approve dividends (General Assembly resolution)",
+    { yes: [2], deputy: [3] },
+    { roleNotes: { "bod-vice-chairperson": IN_ABSENCE } },
+  ),
+  activity(
+    "finance",
+    "finance.dividend.view",
+    "View dividends",
+    { own: [1], all: [...range(2, 8), 11, 13, 14] },
+  ),
   activity("finance", "finance.balance-sheet.record", "Record balance sheet", { yes: [13, 14] }),
   activity("finance", "finance.balance-sheet.update", "Update balance sheet", { yes: [13, 14] }),
   activity("finance", "finance.balance-sheet.validate", "Verify and validate balance sheet", {
@@ -1018,6 +1364,7 @@ const RCA_OVERSIGHT: [key: string, level: AccessLevel][] = [
   ["production.plan.view", "all"],
   ["production.harvest.view", "all"],
   ["production.sale.view", "all"],
+  ["production.market.view", "all"],
   ["finance.bank-account.view", "all"],
   ["finance.income.view", "all"],
   ["finance.transaction.view", "all"],

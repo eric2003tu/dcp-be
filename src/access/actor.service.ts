@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { AuthenticationContext } from '@nestjs/authentication';
 import { PrismaService } from '../database/prisma.service.js';
-import type { Actor } from '../common/actor.js';
+import { unitCovers, type Actor } from '../common/actor.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { AccessService } from './access.service.js';
 
@@ -79,16 +79,9 @@ export class ActorService {
     const { scope } = this.access.role(user.role);
     if (scope === 'national') return 'all';
     if (scope === 'cooperative') return user.cooperativeId ? [user.cooperativeId] : [];
-    const unit = user.unit.toLowerCase();
     const cooperatives = await this.db.cooperative.findMany({
       select: { id: true, sector: true, district: true },
     });
-    return cooperatives
-      .filter((item) =>
-        scope === 'district'
-          ? item.district && unit.includes(item.district.toLowerCase())
-          : item.sector && unit.includes(item.sector.toLowerCase()),
-      )
-      .map((item) => item.id);
+    return cooperatives.filter((item) => unitCovers(scope, user.unit, item)).map((item) => item.id);
   }
 }

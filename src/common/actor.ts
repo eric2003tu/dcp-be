@@ -35,6 +35,12 @@ export function scopeWhere(scope: Actor['scope']): { cooperativeId?: { in: strin
 export const inScope = (scope: Actor['scope'], cooperativeId: string) =>
   scope === 'all' || scope.includes(cooperativeId);
 
+/** Whether the unit of a district or sector officer covers a cooperative, e.g. "Huye District". */
+export function unitCovers(scope: 'district' | 'sector', unit: string, place: { district: string; sector: string }) {
+  const area = scope === 'district' ? place.district : place.sector;
+  return Boolean(area) && unit.toLowerCase().includes(area.toLowerCase());
+}
+
 /** "(acting in the responsible leader's absence)" when the matrix gives deputy access. */
 export const capacity = (actor: Pick<Actor, 'level'>) =>
   actor.level === 'deputy' ? " (acting in the responsible leader's absence)" : '';

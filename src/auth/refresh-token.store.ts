@@ -36,7 +36,19 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
   }
 
   async saveRefreshToken(record: RefreshTokenRecord): Promise<void> {
+    const sid = record.claims?.['sid'];
     await this.db.$transaction([
+      // Each renewal is activity on the person's device.
+      ...(typeof sid === 'string'
+        ? [
+            this.db.accountSession.updateMany({
+              where: { id: sid, accountId: record.userId, endedAt: null },
+              data: { familyId: record.familyId, lastActiveAt: record.createdAt, expiresAt: record.expiresAt },
+            }),
+          ]
+        : []),
+      // Sessions that ran out long ago are of no use to anyone.
+      this.db.accountSession.deleteMany({ where: { expiresAt: { lt: new Date(record.createdAt.getTime() - 30 * 86_400_000) } } }),
       // Keep the table bounded: families past their absolute lifetime are dead.
       this.db.refreshToken.deleteMany({ where: { familyExpiresAt: { lt: record.createdAt } } }),
       this.db.refreshToken.create({
@@ -64,11 +76,10 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
   }
 
   async revokeRefreshTokenFamily(familyId: string): Promise<void> {
-    await this.db.revokedTokenFamily.upsert({
-      where: { familyId },
-      create: { familyId },
-      update: {},
-    });
+    await this.db.$transaction([
+      this.db.revokedTokenFamily.upsert({ where: { familyId }, create: { familyId }, update: {} }),
+      this.db.accountSession.updateMany({ where: { familyId, endedAt: null }, data: { endedAt: new Date() } }),
+    ]);
   }
 
   async isRefreshTokenFamilyRevoked(familyId: string): Promise<boolean> {
@@ -76,6 +87,7 @@ export class PrismaRefreshTokenStore implements RefreshTokenStore {
   }
 
   async revokeUserRefreshTokens(userId: string): Promise<void> {
+    await this.db.accountSession.updateMany({ where: { accountId: userId, endedAt: null }, data: { endedAt: new Date() } });
     const families = await this.db.refreshToken.findMany({
       where: { userId },
       distinct: ['familyId'],

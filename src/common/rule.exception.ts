@@ -36,6 +36,11 @@ export class RuleException extends HttpException {
     return new RuleException(message, undefined, HttpStatus.FORBIDDEN);
   }
 
+  /** The request is well formed but incomplete for this step (e.g. a required document is missing). */
+  static unprocessable(message: string, fields?: Record<string, string>) {
+    return new RuleException(message, fields, HttpStatus.UNPROCESSABLE_ENTITY);
+  }
+
   static conflict(message: string, fields?: Record<string, string>) {
     return new RuleException(message, fields, HttpStatus.CONFLICT);
   }

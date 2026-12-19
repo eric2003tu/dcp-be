@@ -1,4 +1,3 @@
-import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../database/prisma.service.js';
@@ -6,6 +5,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { Notifier } from '../notifications/notifier.service.js';
 import { RuleException } from '../common/rule.exception.js';
 import type { Env } from '../config/env.js';
+import { CodeHasher, maskEmail, newCode, newToken } from './one-time-code.js';
 
 export type CodePurpose = 'sign-in' | 'step-up';
 
@@ -32,13 +32,6 @@ export type CodeAccount = {
 
 export type SentCode = { challenge: string; sentTo: string; expiresAt: string };
 
-/** "peter@gmail.com" → "p•••@gmail.com". */
-export function maskEmail(email: string): string {
-  const [local = '', domain = ''] = email.split('@');
-  if (!domain) return '•••';
-  return `${local.slice(0, 1)}•••@${domain}`;
-}
-
 /** The 403 a decision gets without a valid approval code. */
 export class StepUpRequired extends HttpException {
   constructor(message = 'Enter the code sent to you.') {
@@ -55,7 +48,7 @@ export class StepUpRequired extends HttpException {
  */
 @Injectable()
 export class CodesService {
-  private readonly key: Buffer;
+  private readonly hasher: CodeHasher;
 
   constructor(
     private readonly db: PrismaService,
@@ -63,19 +56,7 @@ export class CodesService {
     private readonly notifier: Notifier,
     config: ConfigService<Env, true>,
   ) {
-    // A key of its own, derived from the server secret: the hashes are
-    // worthless without it, and differ from anything the tokens use.
-    this.key = createHash('sha256').update(`dcs-one-time-codes:${config.get('JWT_SECRET', { infer: true })}`).digest();
-  }
-
-  private hash(value: string) {
-    return createHmac('sha256', this.key).update(value).digest('base64url');
-  }
-
-  private same(a: string, b: string) {
-    const left = Buffer.from(a);
-    const right = Buffer.from(b);
-    return left.length === right.length && timingSafeEqual(left, right);
+    this.hasher = new CodeHasher(config.get('JWT_SECRET', { infer: true }), 'dcs-one-time-codes');
   }
 
   /** Creates a code, emails it and returns the challenge to send back with it. */
@@ -104,8 +85,8 @@ export class CodesService {
       );
     }
 
-    const id = randomBytes(24).toString('base64url');
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+    const id = newToken(24);
+    const code = newCode();
     const expiresAt = new Date(now.getTime() + CODE_MINUTES * 60_000);
     const sentTo = maskEmail(account.email);
     await this.db.$transaction([
@@ -115,7 +96,7 @@ export class CodesService {
         data: { expiresAt: now },
       }),
       this.db.securityCode.create({
-        data: { id, accountId: account.id, purpose, action: action.slice(0, 120), sentTo, codeHash: this.hash(`${id}:${code}`), expiresAt },
+        data: { id, accountId: account.id, purpose, action: action.slice(0, 120), sentTo, codeHash: this.hasher.hash(`${id}:${code}`), expiresAt },
       }),
     ]);
     try {
@@ -156,7 +137,7 @@ export class CodesService {
     }
     if (row.expiresAt <= now) throw new RuleException('This code has expired. Ask for a new code.', { code: 'Ask for a new code.' });
 
-    if (!this.same(this.hash(`${row.id}:${code}`), row.codeHash)) {
+    if (!this.hasher.matches(`${row.id}:${code}`, row.codeHash)) {
       await this.db.securityCode.updateMany({
         where: { id: row.id, attempts: { lt: MAX_ATTEMPTS } },
         data: { attempts: { increment: 1 } },
@@ -179,11 +160,11 @@ export class CodesService {
 
   /** After the right approval code: a token for one decision, valid 5 minutes. */
   async issueToken(challenge: string): Promise<{ token: string; expiresAt: string }> {
-    const token = randomBytes(32).toString('base64url');
+    const token = newToken();
     const expiresAt = new Date(Date.now() + TOKEN_MINUTES * 60_000);
     await this.db.securityCode.update({
       where: { id: challenge },
-      data: { tokenHash: this.hash(`token:${token}`), tokenExpiresAt: expiresAt },
+      data: { tokenHash: this.hasher.hash(`token:${token}`), tokenExpiresAt: expiresAt },
     });
     return { token, expiresAt: expiresAt.toISOString() };
   }
@@ -194,7 +175,7 @@ export class CodesService {
    * was refused (so a typo in the form does not cost a new code).
    */
   async claim(accountId: string, token: string): Promise<string> {
-    const row = await this.db.securityCode.findUnique({ where: { tokenHash: this.hash(`token:${token}`) } });
+    const row = await this.db.securityCode.findUnique({ where: { tokenHash: this.hasher.hash(`token:${token}`) } });
     if (!row || row.accountId !== accountId || row.purpose !== 'step-up') {
       throw new StepUpRequired('This approval code is not valid. Ask for a new code.');
     }
