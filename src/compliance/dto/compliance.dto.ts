@@ -27,7 +27,9 @@ export const REVIEW_STAGES = ['Received', 'Screening', 'Officer assigned', 'Exte
 export const REVIEW_LAST = 4;
 export const REPORT_SIGNATURES = 2;
 
-export const CHECKLIST_RESULTS = ['Compliant', 'Partially compliant', 'Non-compliant', 'Not applicable'] as const;
+export const NOT_ASSESSED = 'Not assessed';
+/** `Not assessed`: a requirement of the standard list, waiting for the visit. */
+export const CHECKLIST_RESULTS = ['Compliant', 'Partially compliant', 'Non-compliant', 'Not applicable', NOT_ASSESSED] as const;
 export const SEVERITIES = ['High', 'Medium', 'Low'] as const;
 
 const required = (message: string, max = 2000) => z.string().trim().min(1, message).max(max);
@@ -46,6 +48,25 @@ export const SubmitRequestDto = z
   })
   .meta({ id: 'SubmitComplianceRequest' });
 export type SubmitRequestDto = z.infer<typeof SubmitRequestDto>;
+
+/** What the requester may still correct before the request is accepted: same rules as when submitting. */
+export const EditRequestDto = SubmitRequestDto.pick({ title: true, description: true })
+  .extend({ urgency: z.enum(['Normal', 'Urgent']) })
+  .meta({ id: 'EditComplianceRequest' });
+export type EditRequestDto = z.infer<typeof EditRequestDto>;
+
+export const DecideRequestDto = z
+  .object({
+    decision: z.enum(['accept', 'reject']),
+    /** Required to reject (5 characters or more). */
+    reason: z.string().trim().max(2000).default(''),
+  })
+  .refine((value) => value.decision === 'accept' || value.reason.length >= 5, {
+    path: ['reason'],
+    message: 'Give the reason (5 characters or more).',
+  })
+  .meta({ id: 'DecideComplianceRequest' });
+export type DecideRequestDto = z.infer<typeof DecideRequestDto>;
 
 export const CaseReasonDto = z.object({ reason: required('Give the reason.') }).meta({ id: 'CaseReason' });
 export type CaseReasonDto = z.infer<typeof CaseReasonDto>;
@@ -82,6 +103,19 @@ export const RecordReceivedDto = z
   .meta({ id: 'RecordReceived' });
 export type RecordReceivedDto = z.infer<typeof RecordReceivedDto>;
 
+export const ProvideRecordDto = z
+  .object({
+    record: required('Name the record.', 200),
+    note: z.string().trim().max(2000).default(''),
+    /** The document: ids uploaded first with POST /files. */
+    files: filesInput,
+  })
+  .meta({ id: 'ProvideRecord' });
+export type ProvideRecordDto = z.infer<typeof ProvideRecordDto>;
+
+export const RemoveRequirementDto = z.object({ item: required('Name the requirement.', 300) }).meta({ id: 'RemoveRequirement' });
+export type RemoveRequirementDto = z.infer<typeof RemoveRequirementDto>;
+
 export const ChecklistItemDto = z
   .object({
     item: required('Name the requirement.', 300),
@@ -102,6 +136,11 @@ export const FindingInputDto = z
   })
   .meta({ id: 'FindingInput' });
 export type FindingInputDto = z.infer<typeof FindingInputDto>;
+
+export const DeleteFindingDto = z
+  .object({ reason: z.string().trim().min(5, 'Give the reason (5 characters or more).').max(2000) })
+  .meta({ id: 'DeleteFinding' });
+export type DeleteFindingDto = z.infer<typeof DeleteFindingDto>;
 
 export const RespondDto = z
   .object({ response: z.string().trim().min(10, 'Write the response (10 characters or more).').max(10_000) })
@@ -251,7 +290,19 @@ export const ComplianceCaseDto = z
     schedule: z.string().optional(),
     location: z.string().optional(),
     conflictCheck: z.string().optional(),
-    records: z.array(z.object({ item: z.string(), received: z.boolean() })).optional(),
+    records: z
+      .array(
+        z.object({
+          item: z.string(),
+          received: z.boolean(),
+          /** Who handed the document over in DCS, when, with which note and files. */
+          providedBy: z.string().optional(),
+          providedAt: z.string().optional(),
+          note: z.string().optional(),
+          files: z.array(fileRefSchema).optional(),
+        }),
+      )
+      .optional(),
     checklist: z
       .array(z.object({ item: z.string(), evidence: z.string(), result: z.enum(CHECKLIST_RESULTS), note: z.string() }))
       .optional(),
