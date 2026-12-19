@@ -32,65 +32,90 @@ model Counter {
 }
 
 model Cooperative {
-  id               String    @id
-  name             String
-  sector           String
-  district         String
-  province         String    @default("")
+  id                     String    @id
+  name                   String
+  sector                 String
+  district               String
+  province               String    @default("")
   /// RCA Application Ref. No. (CMIS).
-  ref              String?   @unique
-  tinNo            String?   @unique
+  ref                    String?   @unique
+  tinNo                  String?   @unique
   /// Prefix of membership numbers, e.g. "ABK" for ABK-0204.
-  memberPrefix     String
+  memberPrefix           String
   /// Value of one share in RWF, set by the Board.
-  shareValue       Decimal   @default(5000) @db.Decimal(18, 2)
-  shareValueSetBy  String    @default("")
-  shareValueSetAt  DateTime?
+  shareValue             Decimal   @default(5000) @db.Decimal(18, 2)
+  shareValueSetBy        String    @default("")
+  shareValueSetAt        DateTime?
+  /// Expenses above this amount (RWF) are authorised by the Board Chairperson.
+  expenseLimit           Decimal   @default(500000) @db.Decimal(18, 2)
+  expenseLimitSetBy      String    @default("")
+  expenseLimitSetAt      DateTime?
+  /// The Board resolution that set the limit.
+  expenseLimitResolution String    @default("")
   /// The CMIS record it was registered from.
-  cmis             Json?
-  registeredAt     DateTime?
-  registeredById   String?
+  cmis                   Json?
+  registeredAt           DateTime?
+  registeredById         String?
   /// Last synchronisation with CMIS: record, member register and accounts.
-  cmisSyncedAt     DateTime?
-  cmisSyncedBy     String    @default("")
-  acceptedWarnings String[]  @default([])
-  source           String    @default("Entered in DCS")
-  createdAt        DateTime  @default(now())
+  cmisSyncedAt           DateTime?
+  cmisSyncedBy           String    @default("")
+  acceptedWarnings       String[]  @default([])
+  source                 String    @default("Entered in DCS")
+  createdAt              DateTime  @default(now())
   /// Set when the cooperative is deleted: it is archived, never erased. It
   /// leaves every list and its accounts are closed; its records stay.
-  archivedAt       DateTime?
-  archivedBy       String    @default("")
-  archiveReason    String    @default("")
+  archivedAt             DateTime?
+  archivedBy             String    @default("")
+  archiveReason          String    @default("")
 
-  accounts Account[]
+  accounts       Account[]
+  ruleDocuments  RuleDocument[]
+  marketProducts MarketProduct[]
 }
 
 model Account {
-  id                 String    @id @default(uuid())
-  username           String    @unique
+  id                 String       @id @default(uuid())
+  username           String       @unique
   name               String
-  email              String    @unique
-  phone              String    @default("")
+  email              String       @unique
+  phone              String       @default("")
   role               String
   cooperativeId      String?
   cooperative        Cooperative? @relation(fields: [cooperativeId], references: [id])
   /// Cooperative, sector, district or agency shown in the interface.
   unit               String
-  status             String    @default("Active")
-  statusReason       String    @default("")
+  status             String       @default("Active")
+  statusReason       String       @default("")
   createdById        String?
-  createdAt          DateTime  @default(now())
+  createdAt          DateTime     @default(now())
   lastLoginAt        DateTime?
   passwordHash       String
-  mustChangePassword Boolean   @default(false)
+  mustChangePassword Boolean      @default(false)
   /// The person's profile photo (a StoredFile), if they chose one.
   photoFileId        String?
 
-  notices       AccountNotice[]
-  securityCodes SecurityCode[]
+  notices             AccountNotice[]
+  securityCodes       SecurityCode[]
+  sessions            AccountSession[]
+  signIns             SignIn[]
+  reads               NotificationRead[]
+  /// "Mark all as read": everything that was in the bell by then is read.
+  notificationsReadAt DateTime?
 
   @@index([cooperativeId])
   @@index([role])
+}
+
+/// A notification the person opened. It is new again when its record comes
+/// back to them later, so `at` is compared with the time of the notification.
+model NotificationRead {
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  /// Id of the notification, e.g. "minutes:MIN-2026-012".
+  key       String
+  at        DateTime @default(now())
+
+  @@id([accountId, key])
 }
 
 /// One-time codes sent by email: the second step of signing in, and approval
@@ -149,6 +174,8 @@ model AccountNotice {
   detail    String
   /// The account a reset request is about.
   about     String?
+  /// Page of DCS the notice is about, e.g. /membership/members ('' = none).
+  href      String   @default("")
 
   @@index([accountId, at])
 }
@@ -188,20 +215,54 @@ model RefreshToken {
   @@index([familyExpiresAt])
 }
 
+/// A device where a person is signed in: one refresh-token family, with what
+/// the person needs to recognise it. Ended sessions refuse access tokens too.
+model AccountSession {
+  /// Carried by the session's tokens as the `sid` claim.
+  id           String    @id
+  accountId    String
+  account      Account   @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  familyId     String?   @unique
+  device       String
+  place        String    @default("")
+  signedInAt   DateTime  @default(now())
+  lastActiveAt DateTime  @default(now())
+  /// When it ends by itself without activity (the refresh token's own limit).
+  expiresAt    DateTime  @default(now())
+  endedAt      DateTime?
+
+  @@index([accountId, endedAt])
+}
+
+/// Sign-ins to an account, wrong passwords and codes included, shown to its
+/// holder for 90 days. The address is kept masked (41.186.x.x).
+model SignIn {
+  id        BigInt   @id @default(autoincrement())
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  at        DateTime @default(now())
+  success   Boolean
+  device    String
+  ip        String   @default("")
+  place     String   @default("")
+
+  @@index([accountId, at])
+}
+
 model RevokedTokenFamily {
   familyId  String   @id
   revokedAt DateTime @default(now())
 }
 
 model StoredFile {
-  id            String   @id @default(uuid())
+  id            String    @id @default(uuid())
   name          String
   docType       String
   size          Int
   mime          String
   uploadedBy    String
   uploadedById  String
-  uploadedAt    DateTime @default(now())
+  uploadedAt    DateTime  @default(now())
   cooperativeId String?
   blob          FileBlob?
 
@@ -245,21 +306,21 @@ model CustomRole {
 }
 
 model PrivilegeChange {
-  key               String   @id
+  key               String    @id
   label             String?
   note              String?
   active            Boolean?
   /// Who holds it and how ({ roleId: level }); replaces the published assignment.
   access            Json?
   /// live | development | offline
-  availability      String   @default("live")
-  availabilityNote  String   @default("")
-  availabilityUntil String   @default("")
-  notify            Boolean  @default(true)
-  availabilityBy    String   @default("")
+  availability      String    @default("live")
+  availabilityNote  String    @default("")
+  availabilityUntil String    @default("")
+  notify            Boolean   @default(true)
+  availabilityBy    String    @default("")
   availabilityAt    DateTime?
   updatedBy         String
-  updatedAt         DateTime @updatedAt
+  updatedAt         DateTime  @updatedAt
 }
 
 model CustomPrivilege {
@@ -274,11 +335,15 @@ model CustomPrivilege {
 // ── Governance ──────────────────────────────────────────────────────────
 
 model GovernanceRules {
-  id                  Int      @id @default(1)
+  id                  Int       @id @default(1)
   termYears           Int
   maxConsecutiveTerms Int
   termUpdatedBy       String
   termUpdatedAt       DateTime
+  /// RCA's limit on the shares one member may hold.
+  maxSharesPerMember  Int       @default(5)
+  sharesUpdatedBy     String    @default("")
+  sharesUpdatedAt     DateTime?
 }
 
 model LeaderCriterion {
@@ -345,6 +410,23 @@ model Meeting {
   minuteTaker          String    @default("")
   /// https link to join online; '' for a meeting in person only.
   onlineLink           String    @default("")
+  /// Timed agenda: [{ kind: topic | break | lunch, title, presenter, duration }].
+  agendaItems          Json      @default("[]")
+  // ── Owner's workflow (2026-12-09): the Secretary sends, the Chairperson publishes ──
+  /// All members | Board of Directors | Supervisory Committee | Specific members, as the type allows.
+  inviteAudience       String    @default("")
+  /// Names chosen when `inviteAudience` is Specific members.
+  inviteMembers        String[]  @default([])
+  submittedBy          String    @default("")
+  submittedAt          DateTime?
+  /// Why the Chairperson sent it back to the Secretary.
+  revertReason         String    @default("")
+  publishedAt          DateTime?
+  /// Last moment to answer the invitation, and when people without an answer were reminded.
+  answerDeadline       DateTime?
+  remindedAt           DateTime?
+  startedAt            DateTime?
+  heldAt               DateTime?
 
   invitees        MeetingInvitee[]
   minutes         Minutes?
@@ -370,42 +452,47 @@ model MeetingInvitee {
 
 /// Every answer an invitee gave (spec: response history), with its receipt.
 model MeetingResponseChange {
-  id        Int      @id @default(autoincrement())
+  id                Int      @id @default(autoincrement())
   /// Receipt reference, e.g. RSP-2026-014.
-  reference String   @unique
-  meetingId String
-  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  reference         String   @unique
+  meetingId         String
+  meeting           Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   /// The invitee, matched by name as on the invitation list.
-  name      String
-  accountId String?
+  name              String
+  accountId         String?
   /// Pending | Accepted | Declined
-  from      String
+  from              String
   /// Accepted | Declined
-  to        String
-  reason    String   @default("")
+  to                String
+  reason            String   @default("")
   /// web | ussd | sms
-  channel   String   @default("web")
+  channel           String   @default("web")
   /// Whether the person confirmed their member ID (POST /membership/verify-id) for this answer.
-  memberIdConfirmed Boolean @default(false)
-  at        DateTime @default(now())
+  memberIdConfirmed Boolean  @default(false)
+  at                DateTime @default(now())
 
   @@index([meetingId, name])
 }
 
 /// Attendance per invitee: a self check-in, or the Supervisory Committee's record.
 model MeetingAttendance {
-  id         Int      @id @default(autoincrement())
+  id         Int       @id @default(autoincrement())
   /// Check-in reference, e.g. CHK-2026-007.
-  reference  String   @unique
+  reference  String    @unique
   meetingId  String
-  meeting    Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting    Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   name       String
   /// Attended | Absent
   status     String
   /// web (the person checked in) | committee (the Supervisory Committee recorded it)
   method     String
-  at         DateTime @default(now())
+  at         DateTime  @default(now())
   recordedBy String
+  /// When the person came and left, and who recorded each; null when only ticked as present.
+  inAt       DateTime?
+  outAt      DateTime?
+  inBy       String    @default("")
+  outBy      String    @default("")
 
   @@unique([meetingId, name])
 }
@@ -433,44 +520,109 @@ model MemberIdCheck {
 }
 
 model Minutes {
-  id            String    @id
-  cooperativeId String
-  createdBy     String
-  createdAt     DateTime  @default(now())
-  updatedBy     String
-  updatedAt     DateTime  @updatedAt
-  source        String    @default("Entered in DCS")
-  meetingId     String    @unique
-  meeting       Meeting   @relation(fields: [meetingId], references: [id])
-  meetingTitle  String
-  summary       String    @default("")
-  resolutions   String[]  @default([])
-  attachments   String[]  @default([])
-  files         Json      @default("[]")
-  audience      String
-  status        String
-  takenBy       String
-  reviewedBy    String    @default("")
-  validatedBy   String    @default("")
-  validatedAt   DateTime?
-  returnReason  String    @default("")
+  id                String    @id
+  cooperativeId     String
+  createdBy         String
+  createdAt         DateTime  @default(now())
+  updatedBy         String
+  updatedAt         DateTime  @updatedAt
+  source            String    @default("Entered in DCS")
+  meetingId         String    @unique
+  meeting           Meeting   @relation(fields: [meetingId], references: [id])
+  meetingTitle      String
+  summary           String    @default("")
+  resolutions       String[]  @default([])
+  attachments       String[]  @default([])
+  files             Json      @default("[]")
+  audience          String
+  status            String
+  takenBy           String
+  reviewedBy        String    @default("")
+  validatedBy       String    @default("")
+  validatedAt       DateTime?
+  returnReason      String    @default("")
+  reviewedAt        DateTime?
+  /// The cooperative's own reference, e.g. 054.USC/MC/2/2015.
+  reference         String    @default("")
+  openingRemarks    String    @default("")
+  /// [{ item, summary }], one per agenda item discussed.
+  agendaDiscussions Json      @default("[]")
+  /// The resolutions with their decision, votes and agenda item, in the order of `resolutions`.
+  resolutionDetails Json      @default("[]")
+  /// [{ name, reason }]: apologies given in the meeting.
+  apologies         Json      @default("[]")
+  /// People who missed the meeting and were given the minutes.
+  sharedWith        String[]  @default([])
 
   actionItems MinutesActionItem[]
+  requests    MinutesRequest[]
 
   @@index([cooperativeId])
 }
 
+/// Someone invited who missed the meeting asks the Secretary for its minutes.
+model MinutesRequest {
+  id         Int       @id @default(autoincrement())
+  minutesId  String
+  minutes    Minutes   @relation(fields: [minutesId], references: [id], onDelete: Cascade)
+  name       String
+  reason     String
+  at         DateTime  @default(now())
+  /// Waiting | Shared | Refused
+  status     String    @default("Waiting")
+  answeredBy String    @default("")
+  answeredAt DateTime?
+  answer     String    @default("")
+
+  @@index([minutesId, name])
+}
+
+/// Rules and regulations: the national texts RCA publishes and each cooperative's own.
+model RuleDocument {
+  /// e.g. RD-0012.
+  id            String       @id
+  /// national | cooperative
+  scope         String
+  /// Null for national texts.
+  cooperativeId String?
+  cooperative   Cooperative? @relation(fields: [cooperativeId], references: [id])
+  title         String
+  category      String
+  version       String
+  effectiveFrom DateTime     @db.Date
+  /// Cooperative texts: the day the General Assembly adopted it.
+  adoptedOn     DateTime?    @db.Date
+  summary       String       @default("")
+  /// Draft | In force | Archived
+  status        String
+  statusReason  String       @default("")
+  files         Json         @default("[]")
+  /// The document this version replaces; archived when this one comes into force.
+  replaces      String       @default("")
+  uploadedBy    String
+  uploadedAt    DateTime     @default(now())
+  updatedBy     String
+  updatedAt     DateTime     @updatedAt
+
+  @@index([scope, cooperativeId, category, status])
+}
+
 model MinutesActionItem {
-  id        String    @id @default(uuid())
-  minutesId String
-  minutes   Minutes   @relation(fields: [minutesId], references: [id], onDelete: Cascade)
-  position  Int
-  task      String
-  owner     String
-  due       DateTime  @db.Date
-  done      Boolean   @default(false)
-  doneBy    String    @default("")
-  doneAt    DateTime?
+  id         String    @id @default(uuid())
+  minutesId  String
+  minutes    Minutes   @relation(fields: [minutesId], references: [id], onDelete: Cascade)
+  position   Int
+  task       String
+  owner      String
+  due        DateTime  @db.Date
+  done       Boolean   @default(false)
+  doneBy     String    @default("")
+  doneAt     DateTime?
+  /// Open | In progress | Done | Cancelled (`done` follows it).
+  status     String    @default("Open")
+  /// The agenda item it belongs to.
+  agendaItem String    @default("")
+  urgent     Boolean   @default(false)
 
   @@index([minutesId, position])
 }
@@ -506,46 +658,288 @@ model Election {
   closedBy            String    @default("")
   resultsPublishedBy  String    @default("")
   resultsPublishedAt  DateTime?
+  // ── Owner's plan-first calendar (2026-12-17): "YYYY-MM-DDTHH:mm" in
+  // Africa/Kigali, '' = not set. The voting hours are votingStart/votingEnd.
+  applicationsOpen    String    @default("")
+  applicationsClose   String    @default("")
+  candidatesPublish   String    @default("")
+  appealsOpen         String    @default("")
+  appealsClose        String    @default("")
+  officialListPublish String    @default("")
+  resultsPublish      String    @default("")
+  /// What the Secretary asks candidates on top of the national criteria:
+  /// [{ kind, code, label, required, appliesTo, minimumLevel?, maxAgeMonths? }].
+  requirements        Json      @default("[]")
+  /// The Supervisory Committee's last check of the plan:
+  /// { by, role, at, outcome, checks, note }.
+  verification        Json?
+  /// When the plan was first sent to the Supervisory Committee (a draft until then).
+  planSentAt          DateTime?
+  /// Chair who approved the plan, which published it to members.
+  planPublishedBy     String    @default("")
+  planPublishedAt     DateTime?
+  /// Who sent the candidate list to the Chair: they cannot also publish it.
+  listSentById        String    @default("")
+  /// The Supervisory Committee's check of the count, before the Chair publishes it.
+  resultsCheckedBy    String    @default("")
+  resultsCheckedAt    DateTime?
+  resultsNote         String    @default("")
 
-  candidates          Candidate[]
-  ballots             Ballot[]
-  participations      ElectionParticipation[]
+  candidates        Candidate[]
+  ballots           Ballot[]
+  participations    ElectionParticipation[]
+  leadersSubmission LeadersSubmission?
 
   @@index([cooperativeId, votingDay])
   @@index([status])
 }
 
 model Candidate {
-  id             String   @id
+  id             String    @id
   electionId     String
-  election       Election @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  election       Election  @relation(fields: [electionId], references: [id], onDelete: Cascade)
   seq            Int
   name           String
   position       String
   /// Nominated | Declined | Proposed | Approved | Claim | Replaced | Withdrawn
   status         String
   /// RCA's claim, or why a member's proposal was declined.
-  claim          String   @default("")
-  replaces       String   @default("")
+  claim          String    @default("")
+  replaces       String    @default("")
   addedBy        String
-  addedById      String   @default("")
-  reviewedBy     String   @default("")
-  votes          Int      @default(0)
+  addedById      String    @default("")
+  reviewedBy     String    @default("")
+  votes          Int       @default(0)
   /// Why the member applied or was proposed.
-  statement      String   @default("")
+  statement      String    @default("")
   /// Documents of the application (FileRef[]).
-  files          Json     @default("[]")
+  files          Json      @default("[]")
   /// Leader criteria the candidate confirmed meeting (their text when confirmed).
-  criteria       String[] @default([])
+  criteria       String[]  @default([])
   /// '' (added by the Secretary), Pending, Given or Refused: a nominee's consent.
-  consent        String   @default("")
+  consent        String    @default("")
   consentAt      DateTime?
-  submittedAt    DateTime @default(now())
+  submittedAt    DateTime  @default(now())
   withdrawnAt    DateTime?
-  withdrawReason String   @default("")
+  withdrawReason String    @default("")
+  /// What the applicant gave for each requirement of the plan:
+  /// [{ id, kind, label, required, source, confirmed, file? }].
+  evidence       Json      @default("[]")
+  /// The BOD Secretary's check, requirement by requirement:
+  /// { by, role, at, checks, outcome, note }.
+  screening      Json?
 
   @@index([electionId, seq])
   @@index([electionId, position, name])
+}
+
+/// The elected leaders of one election sent to RCA after the results were
+/// published (never the candidates). A new one replaces it only once RCA
+/// returned it with comments.
+model LeadersSubmission {
+  electionId    String    @id
+  election      Election  @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  cooperativeId String
+  /// Submitted to RCA | Approved by RCA | Returned with comments
+  status        String
+  /// [{ position, memberId, memberNumber, name, votes, sharePercent }]
+  leaders       Json
+  termStart     DateTime  @db.Date
+  termEnd       DateTime  @db.Date
+  note          String    @default("")
+  submittedBy   String
+  submittedAt   DateTime  @default(now())
+  reviewedBy    String    @default("")
+  reviewedAt    DateTime?
+  comments      String    @default("")
+
+  @@index([cooperativeId])
+  @@index([status])
+}
+
+/// An election plan (governance flow, owner 2026-12-09): the Secretary plans
+/// positions, dates and requirements; the Supervisory Committee verifies it;
+/// the Chair approves and publishes it; members apply, suggest and vote.
+model ElectionPlan {
+  /// EP-2026-001
+  id                  String    @id
+  cooperativeId       String
+  createdBy           String
+  createdAt           DateTime  @default(now())
+  updatedBy           String
+  updatedAt           DateTime  @updatedAt
+  source              String    @default("Entered in DCS")
+  title               String
+  description         String    @default("")
+  venue               String    @default("")
+  /// IANA time zone every date of the plan is shown in.
+  zone                String    @default("Africa/Kigali")
+  /// [{ id, title, seats, maxCandidates, requirementIds }]
+  positions           Json      @default("[]")
+  /// { invitation, applicationDeadline, verificationDeadline, electionDate, votingStart, votingEnd }, '' = not set
+  dates               Json      @default("{}")
+  /// Members of the election board (ids of `GET …/people`).
+  boardMemberIds      String[]  @default([])
+  quorumRule          String    @default("")
+  /// Voters are the members on the register on this day; none = the day voting opens.
+  snapshotDate        DateTime? @db.Date
+  instructions        String    @default("")
+  allowAbstain        Boolean   @default(false)
+  nominationsEnabled  Boolean   @default(false)
+  requirementsVersion Int       @default(1)
+  /// Planning | Committee review | Pending | Reverted | Approved | Invited | Applications Open |
+  /// Applications Closed | Candidates confirmed | Candidates published | Voting Open | Voting Closed |
+  /// Results requested | Results Published
+  status              String    @default("Planning")
+  version             Int       @default(1)
+  revertReason        String    @default("")
+  /// When each status was reached: { [status]: instant }.
+  statusDates         Json      @default("{}")
+  /// The version the Chair last received, and the one before it (what changed).
+  seen                Json?
+  previous            Json?
+  invitationMessage   String    @default("")
+  /// Positions whose decisions the Committee made final.
+  lockedPositions     String[]  @default([])
+  /// The voters list, fixed when voting opens: [{ id, name, number, role }].
+  voters              Json?
+
+  applications PlanApplication[]
+  suggestions  PlanSuggestion[]
+  invitations  PlanInvitation[]
+  votes        PlanVote[]
+  tallies      PlanTally[]
+
+  @@index([cooperativeId, status])
+  @@index([status])
+}
+
+/// What candidates need for each position. A saved version never changes:
+/// plans keep the version they were made with.
+model ElectionRequirementVersion {
+  version Int      @id
+  /// [{ positionTitle, requirements: [{ id, kind, name, enabled, mandatory, automatic, document, settings }] }]
+  sets    Json
+  savedBy String
+  savedAt DateTime @default(now())
+}
+
+/// A member's application for one position of a plan.
+model PlanApplication {
+  /// APP-2026-0001
+  id          String       @id
+  planId      String
+  plan        ElectionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  positionId  String
+  accountId   String
+  /// The candidate as listed: { id, name, number, role }.
+  personId    String
+  person      Json
+  /// FileRefs; `docType` names the requirement each one answers.
+  documents   Json         @default("[]")
+  photo       Json?
+  /// [{ requirementId, name, result, reason }]
+  checks      Json         @default("[]")
+  /// Submitted | Qualified | Not qualified | Withdrawn
+  status      String       @default("Submitted")
+  reason      String       @default("")
+  submittedAt DateTime     @default(now())
+  /// The Committee's decision until the position is final:
+  /// { decision, failedRequirementIds, note, by, at }.
+  decision    Json?
+  /// Set when the Committee sends the results: { votes, percent, passed }.
+  outcome     Json?
+  /// Idempotency-Key of the request that made it.
+  requestKey  String?
+
+  appeals PlanAppeal[]
+
+  @@unique([accountId, requestKey])
+  @@index([planId, positionId])
+  @@index([accountId])
+}
+
+/// A member suggests another member for a position: one per position.
+model PlanSuggestion {
+  id         String       @id @default(uuid())
+  planId     String
+  plan       ElectionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  positionId String
+  personId   String
+  person     Json
+  accountId  String
+  at         DateTime     @default(now())
+  requestKey String?
+
+  @@unique([planId, positionId, accountId])
+}
+
+/// A member's answer to the invitation of a published plan.
+model PlanInvitation {
+  /// INV-3HX8PQ2R
+  reference String       @id
+  planId    String
+  plan      ElectionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  accountId String
+  /// Accepted | Declined
+  answer    String
+  reason    String       @default("")
+  at        DateTime     @default(now())
+
+  @@unique([planId, accountId])
+}
+
+/// That a member voted for a position, never for whom: the choice is only
+/// added to `PlanTally`, so nothing links the two.
+model PlanVote {
+  /// The receipt, e.g. VR-3HX8PQ2R.
+  reference  String       @id
+  planId     String
+  plan       ElectionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  positionId String
+  personId   String
+  name       String
+  accountId  String
+  at         DateTime     @default(now())
+  requestKey String?
+
+  @@unique([planId, positionId, personId])
+}
+
+/// Votes of each candidate; applicationId '' counts the abstentions.
+model PlanTally {
+  planId        String
+  plan          ElectionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  positionId    String
+  applicationId String       @default("")
+  votes         Int          @default(0)
+
+  @@id([planId, positionId, applicationId])
+}
+
+/// A candidate the Supervisory Committee did not accept appeals to the Chair, RCA and the district.
+model PlanAppeal {
+  /// APL-2026-0001
+  id               String          @id
+  applicationId    String
+  application      PlanApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  cooperativeId    String
+  accountId        String
+  reason           String
+  documents        Json            @default("[]")
+  /// Submitted | Upheld | Dismissed
+  status           String          @default("Submitted")
+  /// The Committee's reasons when the appeal was made.
+  committeeReasons String[]        @default([])
+  submittedAt      DateTime        @default(now())
+  decidedBy        String          @default("")
+  decidedAt        DateTime?
+  decisionReason   String          @default("")
+  /// Staff told about the appeal: [{ name, role, at }].
+  notified         Json            @default("[]")
+
+  @@index([cooperativeId, status])
+  @@index([applicationId])
 }
 
 /// A member's one-time confirmation that they take part in an election (the
@@ -581,32 +975,53 @@ model Ballot {
 
 model Member {
   /// Membership number, e.g. ABK-0204.
-  id            String   @id
-  cooperativeId String
-  createdBy     String
-  createdAt     DateTime @default(now())
-  updatedBy     String
-  updatedAt     DateTime @updatedAt
-  source        String   @default("Entered in DCS")
-  name          String
-  nationalId    String   @unique
-  gender        String
-  birthYear     Int
-  phone         String   @default("")
-  joined        DateTime @db.Date
+  id                  String    @id
+  cooperativeId       String
+  createdBy           String
+  createdAt           DateTime  @default(now())
+  updatedBy           String
+  updatedAt           DateTime  @updatedAt
+  source              String    @default("Entered in DCS")
+  name                String
+  nationalId          String    @unique
+  gender              String
+  birthYear           Int
+  phone               String    @default("")
+  joined              DateTime  @db.Date
   /// Shares subscribed (bought and verified).
-  shares        Int      @default(0)
+  shares              Int       @default(0)
   /// Verified | Pending NIDA
-  nida          String
+  nida                String
   /// Pending | Active | Inactive
-  status        String
-  statusReason  String   @default("")
+  status              String
+  statusReason        String    @default("")
   /// First share installment past its due date and still unpaid (arrears job).
-  overdueSince    DateTime? @db.Date
+  overdueSince        DateTime? @db.Date
   /// First arrears warning for `overdueSince` (the grace period runs from it),
   /// and how many warnings were sent for it.
-  overdueWarnedAt DateTime?
-  overdueWarnings Int       @default(0)
+  overdueWarnedAt     DateTime?
+  overdueWarnings     Int       @default(0)
+  // ── Owner's registration workflow (2026-12-13) ──
+  dateOfBirth         DateTime? @db.Date
+  email               String    @default("")
+  /// Youth, Adult, PWD, Diaspora.
+  category            String[]  @default([])
+  /// { province, district, sector, cell, village }
+  location            Json?
+  /// Registered | With the Committee | With the Chair | Returned | Approved | Rejected
+  stage               String    @default("Registered")
+  /// Why the Chair returned or rejected the registration.
+  stageReason         String    @default("")
+  /// The General Assembly resolution the Committee attached (FileRefs).
+  resolution          Json      @default("[]")
+  /// Account of whoever registered the member: they cannot approve them.
+  registeredById      String?
+  /// Deactivation the Secretary asked for: { reason, by, at }.
+  deactivationRequest Json?
+  /// Every change of status: [{ at, by, status, reason }].
+  statusHistory       Json      @default("[]")
+  /// Last time the member and their shares were sent to CMIS.
+  cmisSentAt          DateTime?
 
   @@index([cooperativeId, name])
 }
@@ -650,36 +1065,44 @@ model SharePayment {
   method        String
   transactionId String    @default("")
   date          DateTime  @db.Date
-  /// Awaiting verification | Paid | Rejected
+  /// Awaiting verification | With the Chair | Returned | Paid | Rejected
   status        String
+  /// Who decided last: the Chair who approved or rejected it.
   verifiedBy    String    @default("")
   verifiedOn    DateTime? @db.Date
+  /// Supervisory Committee member who verified it for the Chair.
+  committeeBy   String    @default("")
+  committeeOn   DateTime? @db.Date
   rejectReason  String    @default("")
   /// Proof of payment the member attached (FileRefs).
   proof         Json      @default("[]")
   /// A purchase paid in installments: how many (1 = full payment). Null on
   /// older rows, where the type ("Installment 1 of 3") says it.
   installments  Int?
+  /// Week | Month between two installments (null = Month).
+  frequency     String?
+  /// The share commitment this payment is the first of ('' = a purchase from an offer).
+  commitmentId  String    @default("")
 
   @@index([cooperativeId, member])
 }
 
 /// Shares and profit returned to a member (auto-calculated).
 model SharePayout {
-  id            String   @id
-  cooperativeId String
-  createdBy     String
-  createdAt     DateTime @default(now())
-  updatedBy     String
-  updatedAt     DateTime @updatedAt
-  source        String   @default("Entered in DCS")
-  member        String
-  reason        String
-  shares        Int
-  capital       Decimal  @db.Decimal(18, 2)
-  profit        Decimal  @db.Decimal(18, 2)
-  total         Decimal  @db.Decimal(18, 2)
-  date          DateTime @db.Date
+  id             String    @id
+  cooperativeId  String
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  updatedBy      String
+  updatedAt      DateTime  @updatedAt
+  source         String    @default("Entered in DCS")
+  member         String
+  reason         String
+  shares         Int
+  capital        Decimal   @db.Decimal(18, 2)
+  profit         Decimal   @db.Decimal(18, 2)
+  total          Decimal   @db.Decimal(18, 2)
+  date           DateTime  @db.Date
   /// Requested | Approved | Rejected | Paid ("Calculated" on older rows = Requested)
   status         String
   decidedBy      String    @default("")
@@ -690,8 +1113,71 @@ model SharePayout {
   refundAt       DateTime?
   paidBy         String    @default("")
   paidAt         DateTime?
+  /// Supporting documents the member attached (FileRefs).
+  documents      Json      @default("[]")
+  /// The member's part of the last validated loss, taken off the refund.
+  losses         Decimal   @default(0) @db.Decimal(18, 2)
+  /// Approved dividends not paid yet, added to the refund.
+  otherDividends Decimal   @default(0) @db.Decimal(18, 2)
+  /// Account of whoever decided: they cannot pay the refund.
+  decidedById    String?
+  /// cash | bank | mobile-money, with its reference.
+  payMethod      String    @default("")
+  payReference   String    @default("")
+  paidOn         DateTime? @db.Date
 
   @@index([cooperativeId])
+}
+
+/// A member's agreement to buy shares and pay them by a plan (owner's shares
+/// workflow, 2026-12-13): the API works the installments out from it.
+model ShareCommitment {
+  id            String   @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime @default(now())
+  updatedBy     String
+  updatedAt     DateTime @updatedAt
+  source        String   @default("Entered in DCS")
+  memberNumber  String
+  member        String
+  shares        Int
+  shareValue    Decimal  @db.Decimal(18, 2)
+  /// 1 = paid at once.
+  installments  Int
+  /// Week | Month
+  frequency     String
+  /// Day of the commitment and of the first installment.
+  start         DateTime @db.Date
+  recordedBy    String
+  consentAt     DateTime
+  /// Active | Completed | Lapsed
+  status        String
+
+  @@index([cooperativeId, member])
+}
+
+/// A new share value entered by staff, applied once the Board Chair approves it.
+model ShareValueChange {
+  id            String    @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime  @default(now())
+  updatedBy     String
+  updatedAt     DateTime  @updatedAt
+  source        String    @default("Entered in DCS")
+  previous      Decimal   @db.Decimal(18, 2)
+  shareValue    Decimal   @db.Decimal(18, 2)
+  /// Number of the General Assembly resolution that set the value.
+  gaResolution  String    @default("")
+  /// Waiting | Approved | Rejected
+  status        String
+  requestedById String
+  decidedBy     String    @default("")
+  decidedAt     DateTime?
+  reason        String    @default("")
+
+  @@index([cooperativeId, status])
 }
 
 model MemberDocument {
@@ -829,81 +1315,80 @@ model Product {
 }
 
 model Plan {
-  id            String   @id
-  cooperativeId String
-  createdBy     String
-  createdAt     DateTime @default(now())
-  updatedBy     String
-  updatedAt     DateTime @updatedAt
-  source        String   @default("Entered in DCS")
-  member        String
-  season        String
-  productId     String
-  product       String
-  valueChain    String
-  area          Float
+  id             String    @id
+  cooperativeId  String
+  createdBy      String
+  createdAt      DateTime  @default(now())
+  updatedBy      String
+  updatedAt      DateTime  @updatedAt
+  source         String    @default("Entered in DCS")
+  member         String
+  season         String
+  productId      String
+  product        String
+  valueChain     String
+  area           Float
   /// Target in kg.
-  planned       Float
-  /// Open | Closed | Cancelled (plans saved before 2026-12 may still read
-  /// Pending validation, Validated or Returned until the close sweep opens them).
-  status        String
-  reviewedBy    String   @default("")
-  reason        String   @default("")
+  planned        Float
+  /// Open | Closed | Cancelled. Open until the plan's last month is over.
+  status         String
+  reviewedBy     String    @default("")
+  reason         String    @default("")
   /// Individual plans: the producer's member number (Member.id). '' on cooperative and older plans.
-  memberNumber  String   @default("")
+  memberNumber   String    @default("")
   /// Cooperative plans: the cooperative's registration reference, as entered.
-  cooperativeRef String  @default("")
+  cooperativeRef String    @default("")
   /// Expected selling price, RWF per kg of the planned yield.
-  unitPrice     Decimal  @default(0) @db.Decimal(18, 2)
+  unitPrice      Decimal   @default(0) @db.Decimal(18, 2)
   /// When the plan closed (its months ended, or closed early), and by whom ('DCS' when automatic).
-  closedAt      DateTime?
-  closedBy      String   @default("")
-  closeReason   String   @default("")
+  closedAt       DateTime?
+  closedBy       String    @default("")
+  closeReason    String    @default("")
   /// Derived from the product and the catalogue when the plan is saved.
-  cluster       String   @default("")
-  cropCategory  String   @default("")
+  cluster        String    @default("")
+  cropCategory   String    @default("")
   /// The plan's own dates, within its season (null on plans made before them).
-  start         DateTime? @db.Date
-  end           DateTime? @db.Date
+  start          DateTime? @db.Date
+  end            DateTime? @db.Date
   /// Member | Cooperative: the plan type (Individual | Cooperative in the API).
-  landOwner     String   @default("Member")
+  landOwner      String    @default("Member")
   /// Input costs: [{ name, cost, files: FileRef[] }] (older rows: { item, unit, qty, unitPrice, total, files }).
-  inputs        Json     @default("[]")
+  inputs         Json      @default("[]")
   /// Activity costs: [{ name, cost, files: FileRef[] }] (older rows: { activity, people, days, dailyRate, total, files }).
-  labour        Json     @default("[]")
+  labour         Json      @default("[]")
   /// Fields of the plan's cluster (livestock, mining, trading…), by key.
-  details       Json     @default("{}")
+  details        Json      @default("{}")
   /// Recomputed by the server on every save.
-  inputsTotal   Decimal  @default(0) @db.Decimal(18, 2)
-  labourTotal   Decimal  @default(0) @db.Decimal(18, 2)
+  inputsTotal    Decimal   @default(0) @db.Decimal(18, 2)
+  labourTotal    Decimal   @default(0) @db.Decimal(18, 2)
 
   @@index([cooperativeId, member])
   @@index([cooperativeId, season])
 }
 
 model Harvest {
-  id            String   @id
-  cooperativeId String
-  createdBy     String
-  createdAt     DateTime @default(now())
-  updatedBy     String
-  updatedAt     DateTime @updatedAt
-  source        String   @default("Entered in DCS")
-  member        String
-  planId        String
-  productId     String
-  product       String
-  date          DateTime @db.Date
-  batch         String
-  grade         String
-  quantity      Float
-  loss          Float
-  net           Float
-  status        String
-  reviewedBy    String   @default("")
-  reason        String   @default("")
+  id                  String    @id
+  cooperativeId       String
+  createdBy           String
+  createdAt           DateTime  @default(now())
+  updatedBy           String
+  updatedAt           DateTime  @updatedAt
+  source              String    @default("Entered in DCS")
+  member              String
+  planId              String
+  productId           String
+  product             String
+  date                DateTime  @db.Date
+  batch               String
+  grade               String
+  quantity            Float
+  loss                Float
+  net                 Float
+  status              String
+  reviewedBy          String    @default("")
+  reason              String    @default("")
   /// Land harvested in this batch (ha); the batches of a plan together cover at most its land.
-  area          Float    @default(0)
+  area                Float     @default(0)
   /// Yield kept back (kg): for the household's food, for seeds, and given to the cooperative.
   reservedFood        Float     @default(0)
   reservedSeeds       Float     @default(0)
@@ -918,6 +1403,69 @@ model Harvest {
 }
 
 model Sale {
+  id                String    @id
+  cooperativeId     String
+  createdBy         String
+  createdAt         DateTime  @default(now())
+  updatedBy         String
+  updatedAt         DateTime  @updatedAt
+  source            String    @default("Entered in DCS")
+  member            String
+  productId         String
+  product           String
+  date              DateTime  @db.Date
+  buyer             String
+  quantity          Float
+  price             Decimal   @db.Decimal(18, 2)
+  amount            Decimal   @db.Decimal(18, 2)
+  /// Legacy single field: Unpaid or the method. Kept in step with the three below.
+  payment           String
+  /// Paid | Partially paid | Not paid | Pending ('' on sales recorded before it: derived from `payment`).
+  paymentStatus     String    @default("")
+  /// RWF received so far (null on sales recorded before it).
+  amountPaid        Decimal?  @db.Decimal(18, 2)
+  /// Mobile money | Bank transfer | Cash, or '' when nothing was paid.
+  paymentMethod     String    @default("")
+  status            String
+  reviewedBy        String    @default("")
+  reason            String    @default("")
+  /// What is sold: a validated harvest or an approved contribution ('' on older sales).
+  harvestId         String    @default("")
+  contributionId    String    @default("")
+  buyerPhone        String    @default("")
+  /// { province, district, sector, cell, village }
+  buyerLocation     Json?
+  /// Supervisory Committee member who verified it for the Board.
+  verifiedBy        String    @default("")
+  /// Taxes fixed when the Board approved the sale: [{ name, amount }].
+  taxes             Json?
+  /// Accountant or cashier who confirmed what the buyer paid.
+  paymentVerifiedBy String    @default("")
+  paymentVerifiedAt DateTime?
+  paymentNote       String    @default("")
+
+  @@index([cooperativeId, member])
+  @@index([harvestId])
+  @@index([contributionId])
+}
+
+/// A type of tax on sales, the same for every cooperative (System Administrator).
+model SaleTaxType {
+  id        String   @id
+  name      String   @unique
+  /// Per unit sold | Percent of price
+  basis     String
+  rate      Decimal  @db.Decimal(18, 4)
+  /// Active | Inactive
+  status    String
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+/// Production a member brings to the cooperative (owner's contribution work
+/// flow, 2026-12-17): recorded, verified by the Supervisory Committee, then
+/// approved by the Board. Only an approved one can be sold.
+model ProductionContribution {
   id            String   @id
   cooperativeId String
   createdBy     String
@@ -926,26 +1474,55 @@ model Sale {
   updatedAt     DateTime @updatedAt
   source        String   @default("Entered in DCS")
   member        String
+  memberNumber  String
+  phone         String   @default("")
+  /// A season, or the period the person typed.
+  season        String
+  cluster       String   @default("")
+  valueChain    String
+  category      String   @default("")
   productId     String
   product       String
+  variety       String   @default("")
+  unit          String   @default("kg")
   date          DateTime @db.Date
-  buyer         String
   quantity      Float
   price         Decimal  @db.Decimal(18, 2)
-  amount        Decimal  @db.Decimal(18, 2)
-  /// Legacy single field: Unpaid or the method. Kept in step with the three below.
-  payment       String
-  /// Paid | Partially paid | Not paid | Pending ('' on sales recorded before it: derived from `payment`).
-  paymentStatus String   @default("")
-  /// RWF received so far (null on sales recorded before it).
-  amountPaid    Decimal? @db.Decimal(18, 2)
-  /// Mobile money | Bank transfer | Cash, or '' when nothing was paid.
-  paymentMethod String   @default("")
+  value         Decimal  @db.Decimal(18, 2)
+  grade         String   @default("")
+  /// Recorded | Verified | Approved | Returned | Rejected
   status        String
-  reviewedBy    String   @default("")
+  verifiedBy    String   @default("")
+  approvedBy    String   @default("")
   reason        String   @default("")
 
   @@index([cooperativeId, member])
+  @@index([cooperativeId, status])
+}
+
+/// A season's plans, complete harvests or approved sales of a cooperative,
+/// added up by staff under one number and fixed until it is returned.
+model ProductionConsolidation {
+  id             String   @id @default(uuid())
+  cooperativeId  String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  /// The number people use, e.g. CP-SEASON-A-2027 (one per cooperative).
+  code           String
+  /// plan | harvest | sale
+  kind           String
+  season         String
+  /// Consolidated | Verified | Approved | Returned
+  status         String
+  consolidatedBy String
+  verifiedBy     String   @default("")
+  approvedBy     String   @default("")
+  reason         String   @default("")
+  /// The figures as consolidated: totals, one line per product, one entry per member.
+  record         Json
+
+  @@unique([cooperativeId, code])
+  @@index([cooperativeId, kind])
 }
 
 /// Unsold yield a producer offers to buyers (market linkage).
@@ -977,27 +1554,148 @@ model MarketOffer {
   @@index([cooperativeId, member, productId])
 }
 
+/// A product a cooperative puts on the public market, where buyers ask to buy it.
+model MarketProduct {
+  /// MP-…
+  id             String      @id
+  cooperativeId  String
+  cooperative    Cooperative @relation(fields: [cooperativeId], references: [id])
+  createdBy      String
+  createdAt      DateTime    @default(now())
+  updatedBy      String
+  updatedAt      DateTime    @updatedAt
+  source         String      @default("Entered in DCS")
+  product        String
+  /// Grade or variety.
+  grade          String      @default("")
+  /// Cluster in English, e.g. "Agriculture".
+  category       String
+  unit           String
+  /// Still available, in `unit`.
+  quantity       Float
+  minimumOrder   Float
+  /// RWF per unit; null when agreed with each buyer.
+  price          Decimal?    @db.Decimal(18, 2)
+  availableFrom  DateTime    @db.Date
+  availableUntil DateTime?   @db.Date
+  /// Where the buyer collects it.
+  location       String
+  description    String      @default("")
+  /// On the market | Sold out | Withdrawn
+  status         String
+  publishedAt    DateTime
+  publishedBy    String
+
+  requests PurchaseRequest[]
+
+  @@index([status, publishedAt])
+  @@index([cooperativeId, status])
+}
+
+/// A visitor's account on the market. Not a DCS account: it opens nothing else.
+model Buyer {
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  phone        String
+  kind         String
+  organisation String    @default("")
+  district     String
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  lastLoginAt  DateTime?
+
+  sessions BuyerSession[]
+  requests PurchaseRequest[]
+}
+
+/// A buyer sign-up waiting for its emailed code; the account opens once it is right.
+model BuyerSignUp {
+  /// Random and unguessable: the challenge sent back with the code.
+  id           String    @id
+  email        String
+  /// Name, phone, kind, organisation and district, as typed.
+  details      Json
+  passwordHash String
+  codeHash     String
+  attempts     Int       @default(0)
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime
+  usedAt       DateTime?
+
+  @@index([email, createdAt])
+}
+
+/// A signed-in buyer's session.
+model BuyerSession {
+  /// Keyed hash of the token; the token itself is never kept.
+  id        String   @id
+  buyerId   String
+  buyer     Buyer    @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+
+  @@index([buyerId])
+  @@index([expiresAt])
+}
+
+/// A buyer's request to buy from a cooperative's offer.
+model PurchaseRequest {
+  /// BR-…
+  id            String        @id
+  offerId       String
+  offer         MarketProduct @relation(fields: [offerId], references: [id])
+  cooperativeId String
+  buyerId       String
+  buyer         Buyer         @relation(fields: [buyerId], references: [id])
+  /// The product and its grade at the time of the request.
+  product       String
+  unit          String
+  quantity      Float
+  /// RWF per unit at the time of the request; null when to be agreed.
+  price         Decimal?      @db.Decimal(18, 2)
+  wantedBy      DateTime      @db.Date
+  delivery      String
+  deliveryPlace String        @default("")
+  message       String        @default("")
+  /// Sent | Accepted | Declined | Cancelled
+  status        String        @default("Sent")
+  sentAt        DateTime      @default(now())
+  answeredAt    DateTime?
+  answeredBy    String        @default("")
+  answer        String        @default("")
+  /// The number the buyer calls once accepted.
+  contactPhone  String        @default("")
+
+  @@index([buyerId, sentAt])
+  @@index([cooperativeId, status])
+  @@index([offerId, status])
+}
+
 // ── Finance ─────────────────────────────────────────────────────────────
 
 model BankAccount {
-  id             String   @id
+  id             String    @id
   cooperativeId  String
   createdBy      String
-  createdAt      DateTime @default(now())
+  createdAt      DateTime  @default(now())
   updatedBy      String
-  updatedAt      DateTime @updatedAt
-  source         String   @default("Entered in DCS")
+  updatedAt      DateTime  @updatedAt
+  source         String    @default("Entered in DCS")
   bank           String
   accountName    String
-  number         String   @unique
+  number         String    @unique
   purpose        String
-  currency       String   @default("RWF")
-  openingBalance Decimal  @db.Decimal(18, 2)
-  openingDate    DateTime @db.Date
+  currency       String    @default("RWF")
+  openingBalance Decimal   @db.Decimal(18, 2)
+  openingDate    DateTime  @db.Date
   signatories    String[]
-  /// Active | Frozen | Closed
+  /// Pending approval | Active | Frozen | Closed | Rejected
   status         String
-  statusReason   String   @default("")
+  statusReason   String    @default("")
+  /// The Chairperson (or Vice) who approved the account and its signatories.
+  approvedBy     String    @default("")
+  approvedAt     DateTime?
 
   transactions Transaction[]
 
@@ -1006,32 +1704,36 @@ model BankAccount {
 
 model Transaction {
   /// Same as the reference, e.g. TR-2026-0123.
-  id            String      @id
-  cooperativeId String
-  createdBy     String
-  createdAt     DateTime    @default(now())
-  updatedBy     String
-  updatedAt     DateTime    @updatedAt
-  source        String      @default("Entered in DCS")
-  accountId     String
-  account       BankAccount @relation(fields: [accountId], references: [id])
+  id                String      @id
+  cooperativeId     String
+  createdBy         String
+  createdAt         DateTime    @default(now())
+  updatedBy         String
+  updatedAt         DateTime    @updatedAt
+  source            String      @default("Entered in DCS")
+  accountId         String
+  account           BankAccount @relation(fields: [accountId], references: [id])
   /// Income | Expense | Transfer in | Transfer out | Reversal
-  type          String
+  type              String
   /// +1 money in, -1 money out.
-  direction     Int
-  category      String
-  description   String
-  party         String
-  amount        Decimal     @db.Decimal(18, 2)
-  date          DateTime    @db.Date
-  method        String
-  files         Json        @default("[]")
-  status        String
-  recordedBy    String
-  validatedBy   String      @default("")
-  reason        String      @default("")
-  reversalOf    String      @default("")
-  transferId    String      @default("")
+  direction         Int
+  category          String
+  description       String
+  party             String
+  amount            Decimal     @db.Decimal(18, 2)
+  date              DateTime    @db.Date
+  method            String
+  files             Json        @default("[]")
+  status            String
+  recordedBy        String
+  /// Expenses: who authorised the payment, before the Board validates it.
+  authorisedBy      String      @default("")
+  authorisedAt      DateTime?
+  authorisationNote String      @default("")
+  validatedBy       String      @default("")
+  reason            String      @default("")
+  reversalOf        String      @default("")
+  transferId        String      @default("")
 
   @@index([cooperativeId, date])
   @@index([accountId, status])
@@ -1081,6 +1783,54 @@ model ProfitStatement {
   reason        String   @default("")
 
   @@index([cooperativeId])
+}
+
+/// Dividends of one year: calculated by the Accountant from the validated
+/// profit, approved by the Board with the General Assembly's resolution, paid.
+model DividendYear {
+  id            String          @id
+  cooperativeId String
+  createdBy     String
+  createdAt     DateTime        @default(now())
+  updatedBy     String
+  updatedAt     DateTime        @updatedAt
+  source        String          @default("Entered in DCS")
+  year          Int
+  /// Profit statements the year's profit comes from.
+  periods       String[]
+  profit        Decimal         @db.Decimal(18, 2)
+  ratePercent   Decimal         @db.Decimal(5, 2)
+  distributed   Decimal         @db.Decimal(18, 2)
+  /// Calculated | Approved | Rejected | Paid
+  status        String
+  calculatedBy  String
+  calculatedAt  DateTime
+  decidedBy     String          @default("")
+  decidedAt     DateTime?
+  gaResolution  String          @default("")
+  reason        String          @default("")
+  paidBy        String          @default("")
+  paidOn        DateTime?       @db.Date
+  payMethod     String          @default("")
+  payReference  String          @default("")
+  members       DividendShare[]
+
+  @@unique([cooperativeId, year])
+}
+
+/// One member's dividend of a year.
+model DividendShare {
+  id          String       @id @default(uuid())
+  dividendId  String
+  dividend    DividendYear @relation(fields: [dividendId], references: [id], onDelete: Cascade)
+  member      String
+  paidShares  Int
+  amount      Decimal      @db.Decimal(18, 2)
+  /// The return of shares that already paid it, when the member left first.
+  settledWith String       @default("")
+
+  @@unique([dividendId, member])
+  @@index([member])
 }
 
 model BalanceSheet {
@@ -1307,6 +2057,8 @@ model CorrectiveAction {
   progressNote  String?
   returnReason  String?
   verifiedBy    String?
+  /// Since when it is at this step.
+  updatedAt     DateTime @default(now()) @updatedAt
 
   @@index([caseRef])
   @@index([cooperativeId, due])
@@ -1322,9 +2074,9 @@ model CorrectiveAction {
 /// A cooperative in the CMIS registry.
 model CmisCooperative {
   /// CMIS registration id (`regId`).
-  regId                 Int          @id @default(autoincrement())
+  regId                 Int       @id @default(autoincrement())
   /// Application Ref. No., the registration number: RCA/NNNN/YYYY.
-  appRefNo              String       @unique
+  appRefNo              String    @unique
   name                  String
   tinNo                 String?
   province              String
@@ -1338,9 +2090,9 @@ model CmisCooperative {
   registrationType      String
   cooperativeType       String
   specialGroup          String?
-  appliedDate           DateTime?    @db.Date
+  appliedDate           DateTime? @db.Date
   /// Null while RCA has not approved the cooperative.
-  approvedDate          DateTime?    @db.Date
+  approvedDate          DateTime? @db.Date
   male                  Int
   female                Int
   totalMembers          Int
@@ -1348,12 +2100,12 @@ model CmisCooperative {
   diaspora              Int
   adults                Int
   youth                 Int
-  shareValue            Decimal      @db.Decimal(18, 2)
+  shareValue            Decimal   @db.Decimal(18, 2)
   numberOfShares        Int
-  totalShareCapital     Decimal      @db.Decimal(18, 2)
+  totalShareCapital     Decimal   @db.Decimal(18, 2)
   email                 String?
   phone                 String?
-  updatedAt             DateTime     @updatedAt
+  updatedAt             DateTime  @updatedAt
 
   people CmisMember[]
 }
