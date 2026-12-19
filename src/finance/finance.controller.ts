@@ -42,7 +42,7 @@ export class FinanceController {
   // ── Bank accounts ──
 
   @Get('accounts')
-  @Permission('finance.bank-account.view', 'finance.bank-account.set', ...VIEW, 'finance.transfer.initiate')
+  @Permission('finance.bank-account.view', 'finance.bank-account.set', 'finance.bank-account.approve', ...VIEW, 'finance.transfer.initiate')
   @ApiOperation({ summary: 'Bank accounts with their balance (numbers masked unless you set accounts)' })
   @ApiResult(BankAccountDto, { isArray: true })
   accounts() {
@@ -51,7 +51,7 @@ export class FinanceController {
 
   @Post('accounts')
   @Permission('finance.bank-account.set')
-  @ApiOperation({ summary: 'Add a bank account (at least two Board signatories)' })
+  @ApiOperation({ summary: 'Add a bank account (at least two Board signatories); the Chairperson approves it before money moves on it' })
   @ApiResult(AccountResult, { status: 201 })
   createAccount(@Body({ schema: SaveBankAccountDto }) body: SaveBankAccountDto) {
     return this.finance.saveAccount(null, body);
@@ -59,7 +59,7 @@ export class FinanceController {
 
   @Patch('accounts/:id')
   @Permission('finance.bank-account.set')
-  @ApiOperation({ summary: 'Update a bank account (the opening balance is locked once money moved)' })
+  @ApiOperation({ summary: 'Update a bank account (a new bank, number or signatory is approved again; the opening balance is locked once money moved)' })
   @ApiResult(AccountResult)
   updateAccount(@Param('id', { schema: idParam }) id: string, @Body({ schema: SaveBankAccountDto }) body: SaveBankAccountDto) {
     return this.finance.saveAccount(id, body);
@@ -67,7 +67,7 @@ export class FinanceController {
 
   @Post('accounts/:id/status')
   @HttpCode(200)
-  @Permission('finance.bank-account.set')
+  @Permission('finance.bank-account.approve')
   @ApiOperation({ summary: 'Freeze, unfreeze or close an account (close only at a zero balance)' })
   @ApiResult(AccountResult)
   accountStatus(@Param('id', { schema: idParam }) id: string, @Body({ schema: BankAccountStatusDto }) body: BankAccountStatusDto) {
@@ -103,7 +103,7 @@ export class FinanceController {
   @Post('transactions/:id/review')
   @HttpCode(200)
   @Permission('finance.transaction.validate', 'finance.income.validate')
-  @ApiOperation({ summary: 'Validate, return or reject a transaction (never your own, never past the balance)' })
+  @ApiOperation({ summary: 'Validate, return or reject a transaction (never your own, never past the balance; an expense once it is authorised)' })
   @ApiResult(TxnResult)
   review(@Param('id', { schema: idParam }) id: string, @Body({ schema: ReviewTransactionDto }) body: ReviewTransactionDto) {
     return this.finance.reviewTransaction(id, body);
