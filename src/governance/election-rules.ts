@@ -22,7 +22,7 @@ export const ON_LIST = ['Proposed', 'Approved', 'Claim'] as const;
 export const IN_PLAY = ['Nominated', ...ON_LIST] as const;
 
 /** Statuses after which a candidacy can no longer be withdrawn. */
-const VOTING_STARTED = ['Voting', 'Closed', 'Results published'];
+const VOTING_STARTED = ['Voting', 'Closed', 'Results published', 'Cancelled'];
 
 export const isOnList = (status: string) => (ON_LIST as readonly string[]).includes(status);
 export const isInPlay = (status: string) => (IN_PLAY as readonly string[]).includes(status);
@@ -96,15 +96,6 @@ export function scheduleProblems(
   return fields;
 }
 
-/** Whether members may still apply or propose candidates. */
-export function proposalsOpen(
-  election: { status: string; applicationDeadline?: Date | null },
-  today: string,
-) {
-  if (election.status !== 'Planning') return false;
-  return !election.applicationDeadline || dayOf(election.applicationDeadline) >= today;
-}
-
 /** Whether a candidacy can still be withdrawn: only before voting starts. */
 export function canWithdraw(election: Schedule & { status: string }, now = new Date()) {
   if (VOTING_STARTED.includes(election.status)) return false;
@@ -144,11 +135,17 @@ export function reference(prefix: string, length = 8) {
 
 /** Steps every member may follow in an election's history. */
 const PUBLIC_EVENTS = [
+  /^Approved and published the plan/,
+  /^Closed applications/,
+  /^Approved and published the candidate list/,
   /^Candidate list published/,
+  /^Voting opened on voting day/,
   /^Opened voting/,
   /^Closed voting/,
   /^Voting closed automatically/,
   /^Published the results/,
+  /^Postponed the election/,
+  /^Cancelled the election/,
 ];
 
 export type HistoryViewer = {

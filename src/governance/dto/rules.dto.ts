@@ -10,6 +10,17 @@ export const TermLimitDto = z
   .meta({ id: 'TermLimit' });
 export type TermLimitDto = z.infer<typeof TermLimitDto>;
 
+export const ShareLimitDto = z
+  .object({
+    maxSharesPerMember: z
+      .number('Enter a whole number of shares, 1 or more.')
+      .int('Enter a whole number of shares, 1 or more.')
+      .min(1, 'Enter a whole number of shares, 1 or more.')
+      .max(10_000, 'Too high.'),
+  })
+  .meta({ id: 'ShareLimit' });
+export type ShareLimitDto = z.infer<typeof ShareLimitDto>;
+
 export const SaveCriterionDto = z
   .object({
     text: z.string().trim().min(5, 'Write the criterion (5 characters or more).').max(160, 'Keep it under 160 characters.'),
@@ -36,5 +47,9 @@ export const GovernanceRulesDto = z
     termUpdatedBy: z.string(),
     termUpdatedAt: z.string(),
     criteria: z.array(CriterionDto),
+    /** Shares one member may hold in a cooperative, set by RCA. */
+    maxSharesPerMember: z.number(),
+    sharesUpdatedBy: z.string(),
+    sharesUpdatedAt: z.string(),
   })
   .meta({ id: 'GovernanceRules' });

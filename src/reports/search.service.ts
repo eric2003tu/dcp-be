@@ -4,6 +4,7 @@ import { ActorService } from '../access/actor.service.js';
 import { scopeWhere } from '../common/actor.js';
 import { day } from '../common/dates.js';
 import { num, rwf } from '../common/money.js';
+import { MeetingAccessService } from '../governance/meeting-access.service.js';
 
 type Result = { module: string; kind: string; id: string; title: string; subtitle: string; href: string };
 const LIMIT = 8;
@@ -17,6 +18,7 @@ export class SearchService {
   constructor(
     private readonly db: PrismaService,
     private readonly actors: ActorService,
+    private readonly meetings: MeetingAccessService,
   ) {}
 
   async search(q: string): Promise<Result[]> {
@@ -36,9 +38,10 @@ export class SearchService {
       );
     }
     if (await can('governance.meeting.view')) {
+      const visible = await this.meetings.where(actor);
       tasks.push(
         this.db.meeting
-          .findMany({ where: { ...where, OR: [{ title: like }, { id: like }, { venue: like }] }, take: LIMIT })
+          .findMany({ where: { AND: [visible, { OR: [{ title: like }, { id: like }, { venue: like }] }] }, take: LIMIT })
           .then((rows) =>
             rows.map((r) => ({ module: 'Governance', kind: 'Meeting', id: r.id, title: r.title, subtitle: `${day(r.date)} · ${r.status}`, href: '/governance/meetings' })),
           ),
