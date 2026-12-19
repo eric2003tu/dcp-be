@@ -27,6 +27,7 @@ import { FinanceModule } from './finance/finance.module.js';
 import { AssetsModule } from './assets/assets.module.js';
 import { ComplianceModule } from './compliance/compliance.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
+import { InboxModule } from './inbox/inbox.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 
 @Module({
@@ -74,6 +75,7 @@ import { ReportsModule } from './reports/reports.module.js';
     FinanceModule,
     AssetsModule,
     ComplianceModule,
+    InboxModule,
     DashboardModule,
     ReportsModule,
   ],

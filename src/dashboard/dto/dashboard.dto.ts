@@ -35,6 +35,6 @@ export const FiguresDto = z
     finance: z.object({ balances: z.number(), income: z.number(), expenses: z.number(), pendingValidation: z.number() }),
     valueChains: z.array(z.object({ name: z.string(), isic: z.string(), planned: z.number(), harvested: z.number() })),
     /** What waits for the signed-in person's action. */
-    attention: z.array(z.object({ key: z.string(), label: z.string(), count: z.number() })),
+    attention: z.array(z.object({ key: z.string(), label: z.string(), detail: z.string(), href: z.string(), count: z.number() })),
   })
   .meta({ id: 'DashboardFigures' });
