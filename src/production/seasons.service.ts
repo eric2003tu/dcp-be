@@ -5,6 +5,7 @@ import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { RuleException } from '../common/rule.exception.js';
 import { day, iso, toDay } from '../common/dates.js';
+import { touched } from '../common/meta.js';
 import type { Season } from '../generated/prisma/client.js';
 import type { SaveSeasonDto } from './dto/catalogue.dto.js';
 
@@ -83,8 +84,17 @@ export class SeasonsService {
       const before = await tx.season.findUnique({ where: { id } });
       if (!before) throw RuleException.notFound('This season no longer exists.');
       const row = await tx.season.update({ where: { id }, data: { status, updatedBy: actor.name, updatedAt: new Date() } });
-      await this.audit.log(actor, { action: `${status === 'Open' ? 'Opened' : 'Closed'} season ${row.name}`, module: MODULE, recordId: row.id }, tx);
-      return { message: status === 'Open' ? 'Season open for plans and harvests.' : 'Season closed.', season: this.toDto(row) };
+      // No plan stays open in a closed season: its harvest can be recorded.
+      const { count } =
+        status === 'Closed'
+          ? await tx.plan.updateMany({
+              where: { season: row.name, status: 'Open' },
+              data: { status: 'Closed', closedAt: new Date(), closedBy: actor.name, closeReason: 'The season was closed.', ...touched(actor) },
+            })
+          : { count: 0 };
+      const plans = count ? ` and its ${count} open plan${count === 1 ? '' : 's'}` : '';
+      await this.audit.log(actor, { action: `${status === 'Open' ? 'Opened' : 'Closed'} season ${row.name}${plans}`, module: MODULE, recordId: row.id }, tx);
+      return { message: status === 'Open' ? 'Season open for plans.' : `Season closed${plans}.`, season: this.toDto(row) };
     });
   }
 }

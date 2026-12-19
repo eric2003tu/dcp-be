@@ -4,6 +4,7 @@ import { ActorService } from '../access/actor.service.js';
 import { scopeWhere, type Actor } from '../common/actor.js';
 import { day } from '../common/dates.js';
 import { num, round2 } from '../common/money.js';
+import { planStatus } from './plan-state.js';
 import { linesOf, RecordsService, type StoredInput, type StoredLabour } from './records.service.js';
 import { yieldByProducer, yieldTotals } from './yield.js';
 import type { HarvestReportQueryDto, LandOwner, PlanReportQueryDto } from './dto/records.dto.js';
@@ -25,11 +26,12 @@ export class ProductionReportsService {
   ) {}
 
   async planReport(query: PlanReportQueryDto) {
-    const actor = await this.actors.authorize('production.plan.view', 'production.plan.create', 'production.plan.validate', 'production.dashboard.view');
+    const actor = await this.actors.authorize('production.plan.view', 'production.plan.create', 'production.dashboard.view');
+    const reach = await this.records.reportReach('plan', actor);
     const where = scopeWhere(actor.scope);
     const [plans, products, seasons, ownChains, catalogue] = await Promise.all([
       this.db.plan.findMany({
-        where: { ...where, status: { not: 'Cancelled' }, ...(query.season ? { season: query.season } : {}) },
+        where: { ...where, status: { not: 'Cancelled' }, ...(query.season ? { season: query.season } : {}), ...(reach === 'own' ? { member: actor.name } : {}) },
         orderBy: [{ season: 'desc' }, { member: 'asc' }],
       }),
       this.db.product.findMany({ where, select: { id: true, category: true } }),
@@ -70,7 +72,7 @@ export class ProductionReportsService {
           area: plan.area,
           planned: plan.planned,
           landOwner: plan.landOwner as LandOwner,
-          status: plan.status,
+          status: planStatus(plan),
           inputs,
           labour,
           inputsTotal,
@@ -94,7 +96,8 @@ export class ProductionReportsService {
     return {
       cooperative: await this.reportTitle(actor, names),
       season: season ? { name: season.name, start: day(season.from), end: day(season.to) } : null,
-      rows,
+      // District and sector officers follow the totals, without members' records.
+      rows: reach === 'none' ? [] : rows,
       totals: {
         plans: rows.length,
         producers: new Set(rows.map((row) => `${row.cooperativeId}|${row.member}`)).size,
@@ -116,8 +119,8 @@ export class ProductionReportsService {
       'production.dashboard.view',
     );
     // Producers who reach only their own harvests see only their own figures.
-    const own = !(await this.records.seesAll('harvest', actor));
-    const member = own ? actor.name : query.member;
+    const reach = await this.records.reportReach('harvest', actor);
+    const member = reach === 'own' ? actor.name : query.member;
     const rows = await yieldByProducer(this.db, {
       ...scopeWhere(actor.scope),
       ...(member ? { member } : {}),
@@ -126,7 +129,7 @@ export class ProductionReportsService {
     const names = await this.cooperativeNames(rows.map((row) => row.cooperativeId));
     return {
       cooperative: await this.reportTitle(actor, names),
-      rows: rows.map((row) => ({ ...row, cooperativeName: names.get(row.cooperativeId) ?? row.cooperativeId })),
+      rows: (reach === 'none' ? [] : rows).map((row) => ({ ...row, cooperativeName: names.get(row.cooperativeId) ?? row.cooperativeId })),
       totals: yieldTotals(rows),
     };
   }
