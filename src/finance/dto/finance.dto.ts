@@ -50,6 +50,20 @@ export const BankAccountStatusDto = z
   .meta({ id: 'BankAccountStatus' });
 export type BankAccountStatusDto = z.infer<typeof BankAccountStatusDto>;
 
+/** Every state of a bank account: money moves only on an active one. */
+export const ACCOUNT_STATUSES = ['Pending approval', 'Active', 'Frozen', 'Closed', 'Rejected'] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
+/** The Chairperson approves the account with its signatories, or rejects it with a reason. */
+export const DecideAccountDto = z
+  .object({
+    decision: z.enum(['approve', 'reject'], 'Choose approve or reject.'),
+    /** Required to reject (5 characters or more). */
+    reason: z.string().trim().max(1000).default(''),
+  })
+  .meta({ id: 'DecideBankAccount' });
+export type DecideAccountDto = z.infer<typeof DecideAccountDto>;
+
 export const BankAccountDto = recordMetaSchema
   .extend({
     bank: z.string(),
@@ -61,8 +75,10 @@ export const BankAccountDto = recordMetaSchema
     openingBalance: z.number(),
     openingDate: z.string(),
     signatories: z.array(z.string()),
-    status: z.enum(['Active', 'Frozen', 'Closed']),
+    status: z.enum(ACCOUNT_STATUSES),
     statusReason: z.string(),
+    approvedBy: z.string(),
+    approvedAt: z.string(),
     /** Opening balance plus validated movements. */
     balance: z.number(),
   })
@@ -99,6 +115,35 @@ export const ReviewTransactionDto = z
   })
   .meta({ id: 'ReviewTransaction' });
 export type ReviewTransactionDto = z.infer<typeof ReviewTransactionDto>;
+
+/** Authorise an expense before it is paid, or reject it with a reason. */
+export const AuthoriseExpenseDto = z
+  .object({
+    decision: z.enum(['authorise', 'reject'], 'Choose authorise or reject.'),
+    /** Required to reject (5 characters or more); a note otherwise. */
+    reason: z.string().trim().max(1000).default(''),
+  })
+  .meta({ id: 'AuthoriseExpense' });
+export type AuthoriseExpenseDto = z.infer<typeof AuthoriseExpenseDto>;
+
+export const FinanceSettingsDto = z
+  .object({
+    /** Expenses above this amount are authorised by the Board Chairperson. */
+    expenseApprovalLimitRwf: z.number(),
+    /** The Board resolution that set it; '' for the starting limit. */
+    resolution: z.string(),
+    setBy: z.string(),
+    setAt: z.string(),
+  })
+  .meta({ id: 'FinanceSettings' });
+
+export const SaveFinanceSettingsDto = z
+  .object({
+    expenseApprovalLimitRwf: money,
+    resolution: z.string().trim().min(3, 'Enter the Board resolution.').max(120),
+  })
+  .meta({ id: 'SaveFinanceSettings' });
+export type SaveFinanceSettingsDto = z.infer<typeof SaveFinanceSettingsDto>;
 
 export const ReverseTransactionDto = z
   .object({ reason: z.string().trim().min(5, 'Give the reason for the reversal.').max(1000) })
@@ -141,6 +186,12 @@ export const TransactionDto = recordMetaSchema
     files: z.array(fileRefSchema),
     status: z.enum(['Pending validation', 'Validated', 'Returned', 'Rejected', 'Reversed']),
     recordedBy: z.string(),
+    /** Expenses: who authorised the payment; '' until then. */
+    authorisedBy: z.string(),
+    authorisedAt: z.string(),
+    authorisationNote: z.string(),
+    /** Who authorises it, while it waits for that: the Manager up to the limit, the Chairperson above it. */
+    authoriser: z.enum(['', 'Manager', 'Chairperson']),
     validatedBy: z.string(),
     reason: z.string(),
     reversalOf: z.string(),

@@ -9,7 +9,7 @@ import { created, meta, touched } from '../common/meta.js';
 import { day, toDay } from '../common/dates.js';
 import { num, round2, rwf } from '../common/money.js';
 import type { BalanceSheet, LedgerEntry, Prisma, ProfitStatement } from '../generated/prisma/client.js';
-import { FinanceService } from './finance.service.js';
+import { FinanceService, OPEN_ACCOUNTS } from './finance.service.js';
 import type { CalculateProfitDto, ReviewStatementDto, SaveBalanceSheetDto, SaveLedgerEntryDto } from './dto/statements.dto.js';
 
 const MODULE = 'Finance';
@@ -142,7 +142,7 @@ export class StatementsService {
     if (!actor.cooperativeId) throw RuleException.forbidden('Balance sheets belong to a cooperative.');
     const coop = actor.cooperativeId;
     const [accounts, assets, depreciation, liabilities, paidInstallments, capital] = await Promise.all([
-      this.db.bankAccount.findMany({ where: { cooperativeId: coop, status: { not: 'Closed' } }, select: { id: true } }),
+      this.db.bankAccount.findMany({ where: { cooperativeId: coop, status: { in: OPEN_ACCOUNTS } }, select: { id: true } }),
       this.db.asset.aggregate({ where: { cooperativeId: coop, status: { not: 'Disposed' }, acquired: { lte: toDay(asOf) } }, _sum: { cost: true } }),
       this.db.depreciation.aggregate({ where: { cooperativeId: coop }, _sum: { charge: true } }),
       this.db.liability.findMany({ where: { cooperativeId: coop, status: 'Active' }, select: { id: true, direction: true, principal: true } }),
