@@ -5,10 +5,11 @@ import { lockRow } from '../database/tx.js';
 import { AuditService } from '../audit/audit.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { Notifier } from '../notifications/notifier.service.js';
-import { day, toDay } from '../common/dates.js';
+import { day, kigaliToday, toDay } from '../common/dates.js';
 import { round2, rwf } from '../common/money.js';
 import { ShareCapitalService } from './share-capital.service.js';
-import { ARREARS_GRACE_DAYS, arrearsStep, kigaliToday } from './installment-plan.js';
+import { SHARES_NOT_PAID, withStatus } from './member-fields.js';
+import { arrearsStep } from './installment-plan.js';
 
 const MODULE = 'Membership';
 const SYSTEM = 'DCS (automatic)';
@@ -26,8 +27,8 @@ type Done =
  * The share arrears job (member features plan, M2). Every morning, and once
  * after start-up (a sleeping instance misses its ticks), it checks each
  * member who bought shares in installments: an overdue member is warned,
- * reminded a week before the end of the grace period, then deactivated with
- * the reason. Each member is handled in its own transaction under a row lock,
+ * reminded 15 days after the missed due date, then deactivated after a month
+ * with the reason "Shares not paid", and their share commitments lapse. Each member is handled in its own transaction under a row lock,
  * so a second run (or a second instance) changes nothing.
  */
 @Injectable()
@@ -160,10 +161,19 @@ export class ArrearsService implements OnApplicationBootstrap {
             return { kind: 'warn', amount: rwf(overdue), since: step.since, deactivationOn: step.deactivationOn, reminder: step.reminder };
           }
           case 'deactivate': {
-            const reason = `Share installments overdue since ${step.since} (${rwf(overdue)}), unpaid ${ARREARS_GRACE_DAYS} days after the warning.`;
+            const reason = `${SHARES_NOT_PAID}: ${rwf(overdue)} of share installments overdue since ${step.since}.`;
             await tx.member.update({
               where: { id: member.id },
-              data: { status: 'Inactive', statusReason: reason, updatedBy: SYSTEM },
+              data: {
+                status: 'Inactive',
+                statusReason: reason,
+                statusHistory: withStatus(member.statusHistory, { by: SYSTEM, status: 'Inactive', reason }),
+                updatedBy: SYSTEM,
+              },
+            });
+            await tx.shareCommitment.updateMany({
+              where: { cooperativeId, member: member.name, status: 'Active' },
+              data: { status: 'Lapsed', updatedBy: SYSTEM },
             });
             await this.audit.record(
               {

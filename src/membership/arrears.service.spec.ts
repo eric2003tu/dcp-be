@@ -27,6 +27,7 @@ function setup(member: Record<string, unknown>, balance: Record<string, unknown>
       update: vi.fn(),
     },
     account: { findFirst: vi.fn().mockResolvedValue({ id: 'acc-2' }) },
+    shareCommitment: { updateMany: vi.fn() },
   };
   const db = { $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as unknown as PrismaService;
   const shares = { balance: vi.fn().mockResolvedValue(balance) };
@@ -57,7 +58,7 @@ describe('ArrearsService', () => {
     expect(notifier.sharesOverdue).toHaveBeenCalledWith('coop-1', 'Jeanne Uwase', {
       amount: 'RWF 5,000',
       since: '2026-11-20',
-      deactivationOn: '2026-12-05',
+      deactivationOn: '2026-12-21',
       reminder: false,
     });
   });
@@ -68,16 +69,18 @@ describe('ArrearsService', () => {
     expect(tx.member.update).not.toHaveBeenCalled();
   });
 
-  it('deactivates with the reason at the end of the grace period', async () => {
+  it('deactivates with the reason after a month, and the commitments lapse', async () => {
     const { service, tx, audit, notifier } = setup({
       overdueSince: new Date('2026-11-20'),
       overdueWarnedAt: new Date('2026-11-21T05:00:00Z'),
       overdueWarnings: 2,
     });
-    await expect(service.check('coop-1', 'Jeanne Uwase', '2026-12-05')).resolves.toBe('deactivated');
+    await expect(service.check('coop-1', 'Jeanne Uwase', '2026-12-20')).resolves.toBeNull();
+    await expect(service.check('coop-1', 'Jeanne Uwase', '2026-12-21')).resolves.toBe('deactivated');
+    expect(tx.shareCommitment.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'Lapsed' }) }));
     expect(tx.member.update).toHaveBeenCalledWith({
       where: { id: 'ABK-0120' },
-      data: expect.objectContaining({ status: 'Inactive', statusReason: expect.stringContaining('overdue since 2026-11-20') }),
+      data: expect.objectContaining({ status: 'Inactive', statusReason: 'Shares not paid: RWF 5,000 of share installments overdue since 2026-11-20.' }),
     });
     expect(audit.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'Deactivated member ABK-0120: Jeanne Uwase' }), tx);
     expect(notifier.membershipSuspended).toHaveBeenCalled();

@@ -4,8 +4,10 @@ import { ActorService } from '../access/actor.service.js';
 import { scopeWhere } from '../common/actor.js';
 import { day } from '../common/dates.js';
 import { num, round2 } from '../common/money.js';
-import { ageGroup, MembersService } from './members.service.js';
+import { ageGroup } from './member-fields.js';
+import { MembersService } from './members.service.js';
 import { MemberDocumentsService } from './member-documents.service.js';
+import { isOpenPayment } from './payment-status.js';
 import { ShareCapitalService } from './share-capital.service.js';
 
 @Injectable()
@@ -68,7 +70,7 @@ export class MembershipDashboardService {
       shareCapital: {
         total: round2(paid.reduce((sum, p) => sum + num(p.amount), 0)),
         awaitingVerification: round2(
-          payments.filter((p) => p.status === 'Awaiting verification').reduce((sum, p) => sum + num(p.amount), 0),
+          payments.filter((p) => isOpenPayment(p.status)).reduce((sum, p) => sum + num(p.amount), 0),
         ),
         thisYear: round2(paid.filter((p) => day(p.date).startsWith(year)).reduce((sum, p) => sum + num(p.amount), 0)),
         perMonth: bucket((date) => date.slice(0, 7)).slice(-12),

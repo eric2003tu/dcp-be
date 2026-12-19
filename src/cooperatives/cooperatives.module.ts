@@ -6,6 +6,6 @@ import { CooperativesService } from './cooperatives.service.js';
 @Module({
   controllers: [CooperativesController],
   providers: [CooperativesService, CmisClient],
-  exports: [CooperativesService],
+  exports: [CooperativesService, CmisClient],
 })
 export class CooperativesModule {}

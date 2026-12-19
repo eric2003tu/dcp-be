@@ -3,7 +3,7 @@ import { TokenService } from '@nestjs/authentication';
 import { PasswordHasher } from '@nestjs/authentication';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../database/prisma.service.js';
-import { lockRow } from '../database/tx.js';
+import { lockRow, nextValues } from '../database/tx.js';
 import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { Notifier } from '../notifications/notifier.service.js';
@@ -13,6 +13,7 @@ import { num } from '../common/money.js';
 import { scopeWhere } from '../common/actor.js';
 import type { Prisma, Cooperative } from '../generated/prisma/client.js';
 import { clusterName, findCluster, findValueChains } from '../reference/value-chains.js';
+import { ageGroup, categoriesOf, memberCounter, memberNumber } from '../membership/member-fields.js';
 import { CmisClient } from './cmis/cmis.client.js';
 import { summarize, verifyCmisRecord } from './cmis/cmis.verify.js';
 import type { CmisCooperative } from './cmis/cmis.parser.js';
@@ -218,6 +219,8 @@ export class CooperativesService {
           source: 'Imported from CMIS', name: fullName, nationalId: person.nationalId, gender: person.gender,
           birthYear: person.birthYear, phone: person.phone, joined: person.joinedDate ? new Date(`${person.joinedDate}T00:00:00.000Z`) : now,
           shares: person.shares, nida: 'Pending NIDA', status: 'Active',
+          // CMIS members were approved before DCS: they do not go through the registration chain again.
+          stage: 'Approved', email: person.email ?? '', category: categoriesOf(person.disability ? ['PWD'] : [], ageGroup(person.birthYear)),
         });
       } else if (current.cooperativeId === coop.id && current.source === 'Imported from CMIS') {
         const changed = current.name !== fullName || current.gender !== person.gender || current.birthYear !== person.birthYear || current.phone !== person.phone || current.shares !== person.shares;
@@ -259,15 +262,10 @@ export class CooperativesService {
     const accountsCreated = accountWithCredentials.length;
     await this.db.$transaction(async (tx) => {
       if (membersToCreate.length) {
-        const rows = await tx.$queryRaw<{ value: number }[]>`
-          INSERT INTO "Counter" ("key", "value") VALUES (${`member:${coop.memberPrefix}`}, ${membersToCreate.length})
-          ON CONFLICT ("key") DO UPDATE SET "value" = "Counter"."value" + ${membersToCreate.length}
-          RETURNING "value"`;
-        const lastNumber = Number(rows[0]!.value);
-        const firstNumber = lastNumber - membersToCreate.length + 1;
+        const firstNumber = await nextValues(tx, memberCounter(coop.memberPrefix), membersToCreate.length);
         await tx.member.createMany({ data: membersToCreate.map((member, index) => ({
           ...member,
-          id: `${coop.memberPrefix}-${String(firstNumber + index).padStart(4, '0')}`,
+          id: memberNumber(coop.memberPrefix, firstNumber + index),
         })) });
       }
       for (const update of membersToUpdate) await tx.member.updateMany({ where: { id: update.id, cooperativeId: coop.id }, data: update.data });

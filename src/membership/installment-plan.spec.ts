@@ -1,4 +1,5 @@
-import { arrearsStep, deactivationOn, installmentsOf, kigaliToday, overdueSince, planOf, purchasesOf } from './installment-plan.js';
+import { kigaliToday } from '../common/dates.js';
+import { arrearsStep, deactivationOn, installmentsOf, overdueSince, planOf, purchasesOf } from './installment-plan.js';
 
 describe('installment plans', () => {
   const purchase = { reference: 'SC-2401', date: '2026-08-20', total: 25_000, installments: 5 };
@@ -8,9 +9,18 @@ describe('installment plans', () => {
     expect(plan.installments).toBe(3);
     expect(plan.firstDue).toBe('2026-08-20');
     expect(plan.due.map((item) => [item.date, item.amount])).toEqual([
-      ['2026-08-20', 3333.33],
-      ['2026-09-20', 3333.33],
-      ['2026-10-20', 3333.34],
+      ['2026-08-20', 3333],
+      ['2026-09-20', 3333],
+      ['2026-10-20', 3334],
+    ]);
+  });
+
+  it('follows a weekly commitment', () => {
+    const plan = planOf([{ ...purchase, installments: 3, total: 15_000, frequency: 'Week' }], 5000, 0, '2026-08-28')!;
+    expect(plan.due.map((item) => [item.date, item.status])).toEqual([
+      ['2026-08-20', 'Paid'],
+      ['2026-08-27', 'Overdue'],
+      ['2026-09-03', 'Due'],
     ]);
   });
 
@@ -49,21 +59,20 @@ describe('installment plans', () => {
 describe('arrears', () => {
   const active = { status: 'Active', overdueSince: '', warnedOn: '', warnings: 0 };
 
-  it('deactivates no sooner than the grace period after the first warning', () => {
-    expect(deactivationOn('2026-11-20', '', '2026-11-21')).toBe('2026-12-05');
-    // Old arrears found late: the member still gets the whole grace period.
+  it('deactivates a month after the missed date, and never within two weeks of the first warning', () => {
+    expect(deactivationOn('2026-11-20', '', '2026-11-21')).toBe('2026-12-21');
+    // Old arrears found late: the member still gets two weeks.
     expect(deactivationOn('2026-06-01', '2026-12-01', '2026-12-01')).toBe('2026-12-15');
     expect(deactivationOn('', '', '2026-12-01')).toBe('');
   });
 
-  it('warns first, reminds a week before the end, then deactivates', () => {
-    expect(arrearsStep(active, '2026-11-20', '2026-11-21')).toMatchObject({ kind: 'warn', reminder: false, deactivationOn: '2026-12-05' });
+  it('warns at once, reminds after 15 days and deactivates after a month', () => {
     const warned = { status: 'Active', overdueSince: '2026-11-20', warnedOn: '2026-11-21', warnings: 1 };
-    expect(arrearsStep(warned, '2026-11-20', '2026-11-25')).toEqual({ kind: 'none' });
-    expect(arrearsStep(warned, '2026-11-20', '2026-11-28')).toMatchObject({ kind: 'warn', reminder: true });
-    const reminded = { ...warned, warnings: 2 };
-    expect(arrearsStep(reminded, '2026-11-20', '2026-12-01')).toEqual({ kind: 'none' });
-    expect(arrearsStep(reminded, '2026-11-20', '2026-12-05')).toEqual({ kind: 'deactivate', since: '2026-11-20' });
+    expect(arrearsStep(active, '2026-11-20', '2026-11-21')).toMatchObject({ kind: 'warn', reminder: false, deactivationOn: '2026-12-21' });
+    expect(arrearsStep(warned, '2026-11-20', '2026-12-04')).toEqual({ kind: 'none' });
+    expect(arrearsStep(warned, '2026-11-20', '2026-12-05')).toMatchObject({ kind: 'warn', reminder: true });
+    expect(arrearsStep({ ...warned, warnings: 2 }, '2026-11-20', '2026-12-20')).toEqual({ kind: 'none' });
+    expect(arrearsStep({ ...warned, warnings: 2 }, '2026-11-20', '2026-12-21')).toEqual({ kind: 'deactivate', since: '2026-11-20' });
   });
 
   it('never deactivates without a warning first', () => {

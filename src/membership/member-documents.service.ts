@@ -1,13 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
-import { lockKey, nextRef, type Db } from '../database/tx.js';
+import { lockKey, nextRef, type Db, type Tx } from '../database/tx.js';
 import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { RuleException } from '../common/rule.exception.js';
 import { scopeWhere } from '../common/actor.js';
+import type { Actor } from '../common/actor.js';
 import { created, meta, touched } from '../common/meta.js';
 import { day, today, toDay } from '../common/dates.js';
 import { num, round2, rwf } from '../common/money.js';
+import { shareStandings } from './standing.js';
 import type { MemberDocument } from '../generated/prisma/client.js';
 import {
   DOCUMENT_LABEL,
@@ -30,6 +32,11 @@ const notPaid = (member: string, standing: Pick<MemberStandingDto, 'shares' | 'd
   standing.shares === 0
     ? `${member} holds no shares yet. ${document} is issued once shares are bought and fully paid.`
     : `${member} has ${rwf(Math.max(0, round2(standing.due - standing.paid)))} left to pay (${rwf(standing.paid)} of ${rwf(standing.due)} verified). ${document} is issued once the share capital is fully paid.`;
+
+/** Columns that depend on the kind of document. */
+type Extra = { shares?: number; value?: number; title?: string; period?: string; reason?: string; validUntil?: Date };
+/** A membership card is valid until the end of the second year after it was issued. */
+const cardUntil = (now: string) => toDay(`${Number(now.slice(0, 4)) + 2}-12-31`);
 
 /** Membership cards, shareholder certificates and recognition certificates, issued by the BOD Chairperson or Secretary. */
 @Injectable()
@@ -89,18 +96,7 @@ export class MemberDocumentsService {
       cooperativeId = actor.cooperativeId;
     }
     if (!cooperativeId) return [];
-    const [coop, members, paid] = await Promise.all([
-      db.cooperative.findUniqueOrThrow({ where: { id: cooperativeId }, select: { shareValue: true } }),
-      db.member.findMany({ where: { cooperativeId }, orderBy: { id: 'asc' } }),
-      db.sharePayment.groupBy({ by: ['member'], where: { cooperativeId, status: 'Paid' }, _sum: { amount: true } }),
-    ]);
-    const shareValue = num(coop.shareValue);
-    return members.map((member) => {
-      const due = round2(member.shares * shareValue);
-      const total = num(paid.find((row) => row.member === member.name)?._sum.amount);
-      // Fully paid: shares bought and every franc of them verified.
-      return { name: member.name, number: member.id, status: member.status, shares: member.shares, due, paid: total, fullyPaid: member.shares > 0 && total >= due };
-    });
+    return shareStandings(db, cooperativeId);
   }
 
   async issue(input: IssueDocumentDto) {
@@ -110,20 +106,8 @@ export class MemberDocumentsService {
       await lockKey(tx, `documents:${actor.cooperativeId}:${input.member}`);
       const standing = (await this.standings(tx, actor.cooperativeId)).find((entry) => entry.name === input.member);
       if (!standing) throw new RuleException('Choose a member of the cooperative.', { member: 'Not a member.' });
-      const [coop, leaders, owned] = await Promise.all([
-        tx.cooperative.findUniqueOrThrow({ where: { id: actor.cooperativeId } }),
-        tx.account.findMany({
-          where: { cooperativeId: actor.cooperativeId, status: 'Active', role: { in: ['bod-chairperson', 'bod-secretary'] } },
-          select: { role: true, name: true },
-        }),
-        tx.memberDocument.findMany({ where: { cooperativeId: actor.cooperativeId, member: input.member, status: 'Issued' } }),
-      ]);
-      const now = today();
-      let extra: { shares?: number; value?: number; title?: string; period?: string; reason?: string; validUntil?: Date } = {};
-      const replace = async (kind: MemberDocumentKind) => {
-        const ids = owned.filter((doc) => doc.kind === kind).map((doc) => doc.id);
-        if (ids.length) await tx.memberDocument.updateMany({ where: { id: { in: ids } }, data: { status: 'Replaced', ...touched(actor) } });
-      };
+      const owned = await tx.memberDocument.findMany({ where: { cooperativeId: actor.cooperativeId, member: input.member, status: 'Issued' } });
+      let extra: Extra = {};
       switch (input.kind) {
         case 'card':
           if (standing.status !== 'Active') {
@@ -131,15 +115,13 @@ export class MemberDocumentsService {
           }
           // Member features plan, M6: no membership ID card before the shares are fully paid.
           if (!standing.fullyPaid) throw RuleException.conflict(notPaid(input.member, standing, 'The membership card'));
-          await replace('card');
-          extra = { validUntil: toDay(`${Number(now.slice(0, 4)) + 2}-12-31`) };
+          extra = { validUntil: cardUntil(today()) };
           break;
         case 'share':
           if (!standing.fullyPaid) throw RuleException.conflict(notPaid(input.member, standing, 'The shareholder certificate'));
           if (owned.some((doc) => doc.kind === 'share' && doc.shares === standing.shares)) {
             throw RuleException.conflict(`${input.member} already has a certificate for ${standing.shares} shares.`);
           }
-          await replace('share');
           extra = { shares: standing.shares, value: standing.due };
           break;
         case 'recognition': {
@@ -152,39 +134,77 @@ export class MemberDocumentsService {
           break;
         }
       }
-      const number = await nextRef(tx, PREFIX[input.kind]);
-      const row = await tx.memberDocument.create({
-        data: {
-          ...created(actor, number),
-          kind: input.kind,
-          member: input.member,
-          memberNumber: standing.number,
-          cooperative: coop.name,
-          issuedBy: actor.name,
-          issuedByRole: actor.roleShortName,
-          issuedOn: toDay(now),
-          chairperson: leaders.find((leader) => leader.role === 'bod-chairperson')?.name ?? '',
-          secretary: leaders.find((leader) => leader.role === 'bod-secretary')?.name ?? '',
-          status: 'Issued',
-          ...extra,
-        },
-      });
-      await this.audit.log(
-        actor,
-        {
-          action: `Issued ${DOCUMENT_LABEL[input.kind].toLowerCase()} ${row.id} to ${row.member}`,
-          module: MODULE,
-          recordId: row.id,
-          detail:
-            input.kind === 'share'
-              ? `${row.shares} shares, ${rwf(num(row.value))}`
-              : input.kind === 'recognition'
-                ? `${row.title} · ${row.period}: ${row.reason}`
-                : `Valid until ${day(row.validUntil)}`,
-        },
-        tx,
-      );
+      const row = await this.save(tx, actor, input.kind, standing, extra);
       return { message: `${DOCUMENT_LABEL[input.kind]} ${row.id} issued to ${row.member}.`, document: this.toDto(row) };
     });
+  }
+
+  /**
+   * Once a member's shares are fully paid (the Chair just approved the last
+   * payment), DCS issues the membership card, unless they hold a valid one,
+   * and the share certificate for the shares they now hold.
+   */
+  async issueWhenPaid(tx: Tx, actor: Actor, member: string): Promise<string[]> {
+    const standing = (await this.standings(tx, actor.cooperativeId)).find((entry) => entry.name === member);
+    if (!standing?.fullyPaid || standing.status !== 'Active') return [];
+    const owned = await tx.memberDocument.findMany({ where: { cooperativeId: actor.cooperativeId, member, status: 'Issued' } });
+    const issued: string[] = [];
+    if (!owned.some((doc) => doc.kind === 'card' && (!doc.validUntil || day(doc.validUntil) >= today()))) {
+      issued.push((await this.save(tx, actor, 'card', standing, { validUntil: cardUntil(today()) })).id);
+    }
+    if (!owned.some((doc) => doc.kind === 'share' && doc.shares === standing.shares)) {
+      issued.push((await this.save(tx, actor, 'share', standing, { shares: standing.shares, value: standing.due })).id);
+    }
+    return issued;
+  }
+
+  /** Saves a document under its next number; a card or certificate replaces the one before. */
+  private async save(tx: Tx, actor: Actor, kind: MemberDocumentKind, standing: MemberStandingDto, extra: Extra) {
+    const [coop, leaders] = await Promise.all([
+      tx.cooperative.findUniqueOrThrow({ where: { id: actor.cooperativeId } }),
+      tx.account.findMany({
+        where: { cooperativeId: actor.cooperativeId, status: 'Active', role: { in: ['bod-chairperson', 'bod-secretary'] } },
+        select: { role: true, name: true },
+      }),
+    ]);
+    if (kind !== 'recognition') {
+      await tx.memberDocument.updateMany({
+        where: { cooperativeId: actor.cooperativeId, member: standing.name, kind, status: 'Issued' },
+        data: { status: 'Replaced', ...touched(actor) },
+      });
+    }
+    const number = await nextRef(tx, PREFIX[kind]);
+    const row = await tx.memberDocument.create({
+      data: {
+        ...created(actor, number),
+        kind,
+        member: standing.name,
+        memberNumber: standing.number,
+        cooperative: coop.name,
+        issuedBy: actor.name,
+        issuedByRole: actor.roleShortName,
+        issuedOn: toDay(today()),
+        chairperson: leaders.find((leader) => leader.role === 'bod-chairperson')?.name ?? '',
+        secretary: leaders.find((leader) => leader.role === 'bod-secretary')?.name ?? '',
+        status: 'Issued',
+        ...extra,
+      },
+    });
+    await this.audit.log(
+      actor,
+      {
+        action: `Issued ${DOCUMENT_LABEL[kind].toLowerCase()} ${row.id} to ${row.member}`,
+        module: MODULE,
+        recordId: row.id,
+        detail:
+          kind === 'share'
+            ? `${row.shares} shares, ${rwf(num(row.value))}`
+            : kind === 'recognition'
+              ? `${row.title} · ${row.period}: ${row.reason}`
+              : `Valid until ${day(row.validUntil)}`,
+      },
+      tx,
+    );
+    return row;
   }
 }

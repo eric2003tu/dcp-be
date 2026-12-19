@@ -1,30 +1,30 @@
-import { addMonths, daysBetween } from '../common/dates.js';
+import { addDays, addMonths } from '../common/dates.js';
 import { round2 } from '../common/money.js';
 
 /**
  * Share installment plans and arrears (member features plan, M2).
  *
  * A member who buys shares in N installments pays the first one at purchase
- * and one more every month. Payments are applied to the installments in date
- * order. An installment whose date has passed without being covered makes
- * the member overdue: they are warned at once, reminded a week before the
- * end of the grace period, and deactivated when it ends, never sooner than
- * the grace period after the first warning.
+ * and one more every month (or every week, when the share commitment says
+ * so). Payments are applied to the installments in date order. An installment
+ * whose date has passed without being covered makes the member overdue: they
+ * are warned at once, reminded after 15 days, and deactivated after a month
+ * (owner's shares workflow, 2026-12-13), never sooner than two weeks after
+ * the first warning.
  */
 
-/** Months between two installments of a plan. */
-export const INSTALLMENT_INTERVAL_MONTHS = 1;
-/** Days from the first warning to automatic deactivation. */
-export const ARREARS_GRACE_DAYS = 14;
-/** The reminder goes out this many days before deactivation. */
-export const ARREARS_REMINDER_DAYS = 7;
+export type Frequency = 'Week' | 'Month';
+/** An unpaid installment ends the membership this many days after its due date. */
+export const ARREARS_MAX_DAYS = 31;
+/** The reminder goes out this many days after the missed due date. */
+export const ARREARS_REMINDER_DAYS = 15;
+/** At least this long between the first warning and the deactivation (arrears found late). */
+export const ARREARS_NOTICE_DAYS = 14;
 
-/** Today in Kigali (UTC+2, no daylight saving) as YYYY-MM-DD. */
-export const kigaliToday = (now = Date.now()) => new Date(now + 2 * 3_600_000).toISOString().slice(0, 10);
 
-/** Adds days to a YYYY-MM-DD date. */
-export const addDays = (value: string, days: number) =>
-  new Date(Date.parse(`${value}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+/** The due date of an installment: `count` weeks or months after the first one. */
+export const addPeriod = (value: string, count: number, frequency: Frequency) =>
+  frequency === 'Week' ? addDays(value, 7 * count) : addMonths(value, count);
 
 /** A purchase of shares (its first payment), with how many installments it is paid in. */
 export type Purchase = {
@@ -34,6 +34,8 @@ export type Purchase = {
   /** shares × share value of the offer. */
   total: number;
   installments: number;
+  /** Between two installments; monthly unless the commitment says weekly. */
+  frequency?: Frequency;
 };
 
 export type InstallmentStatus = 'Paid' | 'Awaiting verification' | 'Due' | 'Overdue';
@@ -67,22 +69,29 @@ type PaymentRow = {
   type: string;
   offerId: string;
   installments: number | null;
+  frequency?: string | null;
+  commitmentId?: string;
 };
 
 /**
  * The purchases among a member's payments: those that bought shares and were
- * not rejected. Their total is shares × the share value of their offer.
+ * not rejected. Their total is shares × the share value of their offer or
+ * commitment.
  */
-export function purchasesOf(payments: PaymentRow[], shareValueOf: (offerId: string) => number): Purchase[] {
+export function purchasesOf(payments: PaymentRow[], shareValueOf: (payment: PaymentRow) => number): Purchase[] {
   return payments
     .filter((row) => row.shares > 0 && row.status !== 'Rejected')
     .map((row) => ({
       reference: row.id,
       date: row.date,
-      total: round2(row.shares * shareValueOf(row.offerId)),
+      total: round2(row.shares * shareValueOf(row)),
       installments: installmentsOf(row),
+      ...(row.frequency === 'Week' ? { frequency: 'Week' as const } : {}),
     }));
 }
+
+/** Every installment but the last, which also takes the remainder. */
+export const installmentAmount = (total: number, count: number) => (count > 1 ? Math.floor(total / count) : total);
 
 /**
  * The installments of every purchase, in date order, each marked paid,
@@ -95,13 +104,14 @@ export function planOf(purchases: Purchase[], paid: number, awaiting: number, to
   const items: Omit<Installment, 'status'>[] = [];
   for (const purchase of purchases) {
     const count = Math.max(1, Math.trunc(purchase.installments));
-    const part = round2(purchase.total / count);
+    // Whole francs; the remainder goes on the last installment.
+    const part = installmentAmount(purchase.total, count);
     for (let index = 0; index < count; index++) {
       items.push({
         reference: purchase.reference,
         number: index + 1,
         of: count,
-        date: addMonths(purchase.date, index * INSTALLMENT_INTERVAL_MONTHS),
+        date: addPeriod(purchase.date, index, purchase.frequency ?? 'Month'),
         amount: index < count - 1 ? part : round2(purchase.total - part * (count - 1)),
       });
     }
@@ -128,15 +138,17 @@ export function planOf(purchases: Purchase[], paid: number, awaiting: number, to
 export const overdueSince = (plan: InstallmentPlan | null) => plan?.due.find((item) => item.status === 'Overdue')?.date ?? '';
 
 /**
- * The day an overdue member is deactivated: the grace period after the first
- * warning (or after today, before any warning was sent), and never before the
- * grace period after the missed installment.
+ * The day an overdue member is deactivated: a month after the missed
+ * installment, and never sooner than two weeks after the first warning (or
+ * after today, before any warning was sent).
  */
 export function deactivationOn(since: string, warnedOn: string, today: string) {
   if (!since) return '';
-  const start = [since, warnedOn || today].sort().at(-1)!;
-  return addDays(start, ARREARS_GRACE_DAYS);
+  return [addDays(since, ARREARS_MAX_DAYS), addDays(warnedOn || today, ARREARS_NOTICE_DAYS)].sort().at(-1)!;
 }
+
+/** The day of the reminder: 15 days after the missed installment, and a week after a late first warning. */
+const reminderOn = (since: string, warnedOn: string) => [addDays(since, ARREARS_REMINDER_DAYS), addDays(warnedOn, 7)].sort().at(-1)!;
 
 export type ArrearsState = {
   status: string;
@@ -169,7 +181,7 @@ export function arrearsStep(state: ArrearsState, since: string, today: string): 
   }
   const end = deactivationOn(since, warnedOn, today);
   if (today >= end) return { kind: 'deactivate', since };
-  if (warnings < 2 && daysBetween(today, end) <= ARREARS_REMINDER_DAYS) {
+  if (warnings < 2 && today >= reminderOn(since, warnedOn)) {
     return { kind: 'warn', since, deactivationOn: end, reminder: true, reset: false };
   }
   return { kind: 'none' };

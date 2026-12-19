@@ -1,6 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import type { ActorService } from '../access/actor.service.js';
-import type { AccountsService } from '../accounts/accounts.service.js';
+import type { NoticesService } from '../accounts/notices.service.js';
 import type { AuditService } from '../audit/audit.service.js';
 import type { PrismaService } from '../database/prisma.service.js';
 import { FilesService } from '../files/files.service.js';
@@ -33,6 +33,13 @@ const payoutRow = (data: Record<string, unknown> = {}) => ({
   refundAt: null,
   paidBy: '',
   paidAt: null,
+  losses: 0,
+  otherDividends: 0,
+  documents: [],
+  decidedById: null,
+  payMethod: '',
+  payReference: '',
+  paidOn: null,
   ...data,
 });
 
@@ -56,6 +63,9 @@ const paymentRow = (data: Record<string, unknown> = {}) => ({
   verifiedBy: '',
   verifiedOn: null,
   rejectReason: '',
+  committeeBy: '',
+  committeeOn: null,
+  commitmentId: '',
   proof: [],
   installments: 5,
   ...data,
@@ -73,22 +83,25 @@ function setup(actor: Record<string, unknown> = board) {
       update: vi.fn(({ data }: { data: Record<string, unknown> }) => Promise.resolve(paymentRow(data))),
     },
     account: { findFirst: vi.fn().mockResolvedValue({ id: 'acc-2' }) },
+    member: { findFirst: vi.fn().mockResolvedValue({ id: 'ABK-0120', name: 'Jeanne Uwase', statusHistory: [] }), update: vi.fn() },
+    shareCommitment: { updateMany: vi.fn() },
+    dividendShare: { updateMany: vi.fn() },
   };
   const db = { $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)) } as unknown as PrismaService;
   const actors = { authorize: vi.fn().mockResolvedValue(actor), can: vi.fn().mockResolvedValue(true) };
   const audit = { log: vi.fn() };
   const notifier = { payout: vi.fn().mockResolvedValue(undefined) };
   const files = { attach: vi.fn().mockResolvedValue([file]) };
-  const accounts = { pushNotice: vi.fn() };
+  const notices = { toPerson: vi.fn(), toPeople: vi.fn(), toHolders: vi.fn() };
   const service = new ShareCapitalService(
     db,
     actors as unknown as ActorService,
     audit as unknown as AuditService,
     notifier as unknown as Notifier,
     files as unknown as FilesService,
-    accounts as unknown as AccountsService,
+    notices as unknown as NoticesService,
   );
-  return { service, tx, audit, notifier, files, accounts };
+  return { service, tx, audit, notifier, files, notices };
 }
 
 const statusOf = async (promise: Promise<unknown>) => {
@@ -103,14 +116,14 @@ const soon = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16);
 
 describe('ShareCapitalService · returns of shares', () => {
   it('approves with the refund time (Kigali when no zone is given) and notifies the member', async () => {
-    const { service, tx, accounts, notifier } = setup();
+    const { service, tx, notices, notifier } = setup();
     const result = await service.decidePayout('PAY-2026-003', { decision: 'approve', reason: '', refundAt: soon });
 
     expect(result.payout.status).toBe('Approved');
     const data = tx.sharePayout.update.mock.calls[0]![0].data;
     expect(data.refundAt).toEqual(new Date(`${soon}+02:00`));
     expect(data.decidedBy).toBe('Emmanuel Habimana');
-    expect(accounts.pushNotice).toHaveBeenCalledWith(tx, 'acc-2', expect.objectContaining({ kind: 'membership', title: 'Return of shares PAY-2026-003 approved' }));
+    expect(notices.toPerson).toHaveBeenCalledWith(tx, 'coop-1', 'Jeanne Uwase', expect.objectContaining({ kind: 'membership', title: 'Return of shares PAY-2026-003 approved' }));
     expect(notifier.payout).toHaveBeenCalledWith('coop-1', 'Jeanne Uwase', expect.objectContaining({ change: 'approved' }));
   });
 
@@ -140,8 +153,16 @@ describe('ShareCapitalService · returns of shares', () => {
   it('pays only an approved return', async () => {
     const { service, tx } = setup();
     expect(await statusOf(service.markPayoutPaid('PAY-2026-003'))).toBe(409);
-    tx.sharePayout.findUnique.mockResolvedValueOnce(payoutRow({ status: 'Approved' }));
-    await expect(service.markPayoutPaid('PAY-2026-003')).resolves.toMatchObject({ payout: { status: 'Paid', paidBy: 'Emmanuel Habimana' } });
+    tx.sharePayout.findUnique.mockResolvedValueOnce(payoutRow({ status: 'Approved', decidedById: 'acc-9' }));
+    await expect(service.markPayoutPaid('PAY-2026-003', { method: 'bank', reference: 'BK-1' })).resolves.toMatchObject({ payout: { status: 'Paid', paidBy: 'Emmanuel Habimana' } });
+    // The shares are returned, so the membership ends.
+    expect(tx.member.update).toHaveBeenCalledWith({ where: { id: 'ABK-0120' }, data: expect.objectContaining({ shares: 0, status: 'Inactive' }) });
+  });
+
+  it('never lets whoever approved a return pay it', async () => {
+    const { service, tx } = setup();
+    tx.sharePayout.findUnique.mockResolvedValueOnce(payoutRow({ status: 'Approved', decidedById: 'acc-1' }));
+    expect(await statusOf(service.markPayoutPaid('PAY-2026-003'))).toBe(403);
   });
 });
 
@@ -149,7 +170,7 @@ describe('ShareCapitalService · proof of payment', () => {
   it('refuses a payment without proof', async () => {
     const { service } = setup(member);
     const error = await service
-      .payInstallment({ amount: 2000, method: 'MTN Mobile Money', transactionId: 'MP123', proof: { keep: [], added: [] } })
+      .payInstallment({ amount: 2000, method: 'MTN Mobile Money', transactionId: 'MP123', memberNumber: '', proof: { keep: [], added: [] } })
       .catch((caught: HttpException) => caught.getResponse());
     expect(error).toMatchObject({ statusCode: 400, fields: { proof: expect.any(String) } });
   });
