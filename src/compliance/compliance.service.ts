@@ -16,6 +16,7 @@ import {
   GA_STAGE,
   KIND_LABEL,
   KIND_PREFIX,
+  NOT_ASSESSED,
   REPORT_SIGNATURES,
   REVIEW_LAST,
   REVIEW_STAGES,
@@ -28,10 +29,13 @@ import {
   type CaseReportDto,
   type ChecklistItemDto,
   type ComplianceCaseDto,
+  type DecideRequestDto,
+  type EditRequestDto,
   type FindingInputDto,
   type GaDecisionDto,
   type PlanCaseDto,
   type ProgressDto,
+  type ProvideRecordDto,
   type RequestReviewDto,
   type ReviewReportDto,
   type SaveReportDto,
@@ -108,6 +112,9 @@ export class ComplianceService {
   private toData(item: Case): Prisma.ComplianceCaseUpdateInput {
     const value = (v: unknown) => (v === undefined ? null : (v as Prisma.InputJsonValue));
     return {
+      title: item.title,
+      description: item.description,
+      urgency: item.urgency,
       stage: item.stage,
       status: item.status,
       category: item.category ?? null,
@@ -220,7 +227,11 @@ export class ComplianceService {
       const missing = item.records.filter((record) => !record.received).length;
       if (missing) return `${missing} requested record${missing > 1 ? 's' : ''} not received yet.`;
     }
-    if (stage === 'Inspect & assess' && !item.checklist?.length) return 'Assess at least one checklist requirement.';
+    if (stage === 'Inspect & assess') {
+      if (!item.checklist?.length) return 'Assess at least one checklist requirement.';
+      const waiting = item.checklist.filter((check) => check.result === NOT_ASSESSED).length;
+      if (waiting) return `${waiting} requirement${waiting > 1 ? 's are' : ' is'} not assessed yet.`;
+    }
     if (stage === 'Findings' && !item.findings?.length) return 'Record at least one finding.';
     if (stage === 'Jurisdiction check' && !item.dispute?.arbitrator) return 'Appoint the arbitrator before setting up the panel.';
     if (stage === 'Independent panel' && !item.dispute?.hearing) return 'Set the hearing date and place.';
@@ -307,6 +318,46 @@ export class ComplianceService {
       await this.log(tx, actor, row.ref, `Submitted ${KIND_LABEL[input.kind].toLowerCase()} request ${row.ref}: ${row.title}`, '', row.cooperativeId);
       return { message: `Request ${row.ref} submitted.`, case: this.toDto(this.toCase(row), 0) };
     });
+  }
+
+  /** The requester corrects their request until it is accepted. */
+  async editRequest(ref: string, input: EditRequestDto) {
+    const actor = await this.actors.authorize('compliance.request.create');
+    return this.step(ref, actor, async (item, tx) => {
+      await this.requireRequester(tx, actor, item, 'Only the requester can edit a request.');
+      if (item.stage !== 0) throw RuleException.conflict('The request has been accepted; it can no longer be edited.');
+      const changed = (['title', 'description', 'urgency'] as const).filter((key) => item[key] !== input[key]);
+      Object.assign(item, input);
+      return { action: `Edited request ${ref}`, detail: changed.length ? `Changed: ${changed.join(', ')}` : '', message: 'Request updated.' };
+    });
+  }
+
+  /** Accept (to planning) or reject a new request, by the Supervisory Committee Chair or RCA. */
+  async decideRequest(ref: string, input: DecideRequestDto) {
+    const actor = await this.actors.authorize('compliance.request.decide');
+    const accepted = input.decision === 'accept';
+    const result = await this.step(ref, actor, async (item, tx) => {
+      // RCA is the independent channel: disputes are theirs, audits and inspections the committee's.
+      const rca = actor.group !== 'Supervisory Committee';
+      if (rca !== (item.kind === 'arbitration')) {
+        throw RuleException.forbidden(rca ? "The cooperative's Supervisory Committee decides on this request." : 'RCA decides on disputes.');
+      }
+      if (item.stage !== 0) throw RuleException.conflict('The request was already accepted.');
+      if (await this.isRequester(tx, actor, item)) throw RuleException.forbidden('You made this request: another person must decide on it.');
+      if (!accepted) {
+        item.status = 'Closed';
+        item.closedReason = `Declined: ${input.reason}`;
+        await this.tellRequester(tx, item, { title: `Request ${ref} declined`, detail: `"${item.title}" was declined. Reason: ${input.reason}` });
+        return { action: `Declined request ${ref}`, detail: `Reason: ${input.reason}`, message: 'Request declined. The requester is notified with the reason.' };
+      }
+      item.stage = 1;
+      item.status = STAGE_STATUS[item.kind][1] ?? item.status;
+      const to = STAGES[item.kind][1] ?? '';
+      await this.tellRequester(tx, item, { title: `Request ${ref} accepted`, detail: `"${item.title}" was accepted and is now being handled.` });
+      return { action: `Accepted request ${ref}`, detail: input.reason, message: `Request accepted and moved to "${to}". The requester is notified.` };
+    });
+    this.emailRequester(result.case, accepted ? 'accepted' : 'declined', accepted ? {} : { reason: input.reason });
+    return result;
   }
 
   // ── Workflow steps ───────────────────────────────────────────────────
@@ -455,6 +506,50 @@ export class ComplianceService {
     });
   }
 
+  /** Management hands a requested record over, with its document. */
+  async provideRecord(ref: string, input: ProvideRecordDto) {
+    const actor = await this.actors.authorize('compliance.case.respond', 'compliance.case.manage');
+    return this.step(ref, actor, async (item, tx) => {
+      const entry = item.records?.find((row) => row.item === input.record);
+      if (!entry) throw RuleException.notFound('This record is not on the list of the case.');
+      if (item.kind !== 'arbitration' && item.stage >= GA_STAGE[item.kind]) {
+        throw RuleException.conflict('Records are closed once the report is with the General Assembly.');
+      }
+      const files = await this.files.attach(tx, actor, input.files, entry.files ?? []);
+      if (!files.length) throw new RuleException('Attach the document of the record.', { files: 'Attach at least one document.' });
+      Object.assign(entry, { received: true, providedBy: actor.name, providedAt: new Date().toISOString(), note: input.note, files });
+      return {
+        action: `Provided record "${input.record}" for ${ref}`,
+        detail: files.map((file) => file.name).join(', '),
+        message: 'Record provided. The committee can open the document.',
+      };
+    });
+  }
+
+  /** The committee takes back a record it asked for by mistake. */
+  async removeRecord(ref: string, record: string) {
+    const actor = await this.caseActor(ref);
+    return this.step(ref, actor, (item) => {
+      this.beforeSignature(item, 'The list of records');
+      const entry = item.records?.find((row) => row.item === record);
+      if (!entry) throw RuleException.notFound('Record not found.');
+      if (entry.files?.length) throw RuleException.conflict('This record was already provided. Mark it as not received instead, with the reason.');
+      item.records = item.records!.filter((row) => row !== entry);
+      return { action: `Removed record "${record}" from ${ref}`, message: 'Record removed from the list.' };
+    });
+  }
+
+  async removeRequirement(ref: string, name: string) {
+    const actor = await this.caseActor(ref);
+    return this.step(ref, actor, (item) => {
+      this.beforeSignature(item, 'The checklist');
+      const entry = item.checklist?.find((check) => check.item === name);
+      if (!entry) throw RuleException.notFound('Requirement not found.');
+      item.checklist = item.checklist!.filter((check) => check !== entry);
+      return { action: `Removed requirement "${name}" from ${ref}`, detail: `It was ${entry.result}`, message: 'Requirement removed from the checklist.' };
+    });
+  }
+
   async saveChecklistItem(ref: string, input: ChecklistItemDto) {
     const actor = await this.caseActor(ref);
     return this.step(ref, actor, (item) => {
@@ -463,6 +558,9 @@ export class ComplianceService {
       if (input.original) {
         const entry = item.checklist.find((check) => check.item === input.original);
         if (!entry) throw RuleException.notFound('Requirement not found.');
+        if (item.checklist.some((check) => check !== entry && check.item === input.item)) {
+          throw RuleException.conflict('This requirement is already on the checklist.');
+        }
         Object.assign(entry, row);
       } else {
         if (item.checklist.some((check) => check.item === input.item)) {
@@ -470,7 +568,9 @@ export class ComplianceService {
         }
         item.checklist.push(row);
       }
-      return { action: `Assessed "${input.item}" in ${ref}: ${input.result}`, detail: input.note, message: 'Checklist updated.' };
+      return input.result === NOT_ASSESSED
+        ? { action: `Added requirement "${input.item}" to ${ref}, to assess`, message: 'Requirement added. Assess it during the visit.' }
+        : { action: `Assessed "${input.item}" in ${ref}: ${input.result}`, detail: input.note, message: 'Checklist updated.' };
     });
   }
 
@@ -482,11 +582,48 @@ export class ComplianceService {
       }
       item.findings ??= [];
       const finding: Finding = {
-        id: `${KIND_PREFIX[item.kind]}-F${String(item.findings.length + 1).padStart(2, '0')}`,
+        // After the highest number used, so a deleted finding's number is not given twice.
+        id: `${KIND_PREFIX[item.kind]}-F${String(Math.max(0, ...item.findings.map((entry) => Number(/(\d+)$/.exec(entry.id)?.[1] ?? 0))) + 1).padStart(2, '0')}`,
         ...input,
       };
       item.findings.push(finding);
       return { action: `Recorded finding ${finding.id} in ${ref}: ${input.title}`, detail: `Severity ${input.severity}`, message: `Finding ${finding.id} recorded.` };
+    });
+  }
+
+  async editFinding(ref: string, id: string, input: FindingInputDto) {
+    const actor = await this.actors.authorize('compliance.case.manage');
+    return this.step(ref, actor, (item) => {
+      this.beforeSignature(item, 'Findings');
+      const finding = item.findings?.find((entry) => entry.id === id);
+      if (!finding) throw RuleException.notFound('Finding not found.');
+      const detail = (['title', 'severity', 'recommendation'] as const)
+        .filter((key) => finding[key] !== input[key])
+        .map((key) => `${key}: "${finding[key]}" → "${input[key]}"`)
+        .join('; ');
+      Object.assign(finding, input);
+      return { action: `Edited finding ${id} of ${ref}`, detail, message: `Finding ${id} updated.` };
+    });
+  }
+
+  /** Deletes a finding recorded by mistake; the audit log keeps it with the reason. */
+  async deleteFinding(ref: string, id: string, reason: string) {
+    const actor = await this.actors.authorize('compliance.case.manage');
+    return this.step(ref, actor, async (item, tx) => {
+      this.beforeSignature(item, 'Findings');
+      const finding = item.findings?.find((entry) => entry.id === id);
+      if (!finding) throw RuleException.notFound('Finding not found.');
+      if (item.responses?.length) throw RuleException.conflict('The cooperative has already responded to the findings: edit the finding instead.');
+      // A review names its finding by id, alone or followed by the title.
+      if (await tx.externalReview.count({ where: { caseRef: ref, finding: { startsWith: id } } })) {
+        throw RuleException.conflict('RCA is reviewing this finding: it cannot be deleted.');
+      }
+      item.findings = item.findings!.filter((entry) => entry !== finding);
+      return {
+        action: `Deleted finding ${id} of ${ref}: ${finding.title}`,
+        detail: `Reason: ${reason}. Severity ${finding.severity}. Recommendation: ${finding.recommendation}`,
+        message: `Finding ${id} deleted.`,
+      };
     });
   }
 
@@ -858,6 +995,22 @@ export class ComplianceService {
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────
+
+  /** Records, requirements and findings are fixed once the committee has signed the report on them. */
+  private beforeSignature(item: Case, what: string) {
+    if (item.report?.status === 'Signed' || (item.kind !== 'arbitration' && item.stage >= GA_STAGE[item.kind])) {
+      throw RuleException.conflict(`${what} can no longer change: the report is signed.`);
+    }
+  }
+
+  private async isRequester(tx: Tx, actor: Actor, item: Case) {
+    const row = await tx.complianceCase.findUnique({ where: { ref: item.ref }, select: { requesterId: true } });
+    return row?.requesterId ? row.requesterId === actor.id : item.requester === actor.name && item.cooperativeId === actor.cooperativeId;
+  }
+
+  private async requireRequester(tx: Tx, actor: Actor, item: Case, message: string) {
+    if (!(await this.isRequester(tx, actor, item))) throw RuleException.forbidden(message);
+  }
 
   private async lockAction(tx: Tx, actor: Actor, ref: string) {
     await lockRow(tx, 'CorrectiveAction', ref);

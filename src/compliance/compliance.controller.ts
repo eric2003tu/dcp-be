@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { z } from 'zod';
 import { Permission } from '../access/permission.decorator.js';
@@ -14,13 +14,18 @@ import {
   ChecklistItemDto,
   ComplianceCaseDto,
   CorrectiveActionDto,
+  DecideRequestDto,
+  DeleteFindingDto,
+  EditRequestDto,
   ExternalReviewDto,
   FindingInputDto,
   GaDecisionDto,
   GaItemDto,
   PlanCaseDto,
   ProgressDto,
+  ProvideRecordDto,
   RecordReceivedDto,
+  RemoveRequirementDto,
   RequestRecordDto,
   RequestReviewDto,
   RespondDto,
@@ -66,6 +71,23 @@ export class ComplianceController {
   @ApiResult(CaseResult, { status: 201 })
   submit(@Body({ schema: SubmitRequestDto }) body: SubmitRequestDto) {
     return this.compliance.submit(body);
+  }
+
+  @Patch('cases/:ref')
+  @Permission('compliance.request.create')
+  @ApiOperation({ summary: 'Correct your request before it is accepted' })
+  @ApiResult(CaseResult)
+  editRequest(@Param('ref', { schema: idParam }) ref: string, @Body({ schema: EditRequestDto }) body: EditRequestDto) {
+    return this.compliance.editRequest(ref, body);
+  }
+
+  @Post('cases/:ref/decision')
+  @HttpCode(200)
+  @Permission('compliance.request.decide')
+  @ApiOperation({ summary: 'Accept or reject a new request (the requester is told; reject needs a reason)' })
+  @ApiResult(CaseResult)
+  decideRequest(@Param('ref', { schema: idParam }) ref: string, @Body({ schema: DecideRequestDto }) body: DecideRequestDto) {
+    return this.compliance.decideRequest(ref, body);
   }
 
   @Post('cases/:ref/advance')
@@ -128,6 +150,31 @@ export class ComplianceController {
     return this.compliance.setRecordReceived(ref, body.record, body.received);
   }
 
+  @Post('cases/:ref/records/submit')
+  @HttpCode(200)
+  @Permission('compliance.case.respond', 'compliance.case.manage')
+  @ApiOperation({ summary: 'Management: hand over a requested record with its document (marks it received)' })
+  @ApiResult(CaseResult)
+  provideRecord(@Param('ref', { schema: idParam }) ref: string, @Body({ schema: ProvideRecordDto }) body: ProvideRecordDto) {
+    return this.compliance.provideRecord(ref, body);
+  }
+
+  @Delete('cases/:ref/records')
+  @Permission(...MANAGE)
+  @ApiOperation({ summary: 'Remove a record from the list (refused once its document was provided)' })
+  @ApiResult(CaseResult)
+  removeRecord(@Param('ref', { schema: idParam }) ref: string, @Body({ schema: RequestRecordDto }) body: RequestRecordDto) {
+    return this.compliance.removeRecord(ref, body.record);
+  }
+
+  @Delete('cases/:ref/checklist')
+  @Permission(...MANAGE)
+  @ApiOperation({ summary: 'Remove a requirement that does not apply' })
+  @ApiResult(CaseResult)
+  removeRequirement(@Param('ref', { schema: idParam }) ref: string, @Body({ schema: RemoveRequirementDto }) body: RemoveRequirementDto) {
+    return this.compliance.removeRequirement(ref, body.item);
+  }
+
   @Put('cases/:ref/checklist')
   @Permission(...MANAGE)
   @ApiOperation({ summary: 'Assess a checklist requirement (add, or edit with `original`)' })
@@ -142,6 +189,22 @@ export class ComplianceController {
   @ApiResult(CaseResult, { status: 201 })
   finding(@Param('ref', { schema: idParam }) ref: string, @Body({ schema: FindingInputDto }) body: FindingInputDto) {
     return this.compliance.addFinding(ref, body);
+  }
+
+  @Patch('cases/:ref/findings/:id')
+  @Permission('compliance.case.manage')
+  @ApiOperation({ summary: 'Correct a finding before the report is signed' })
+  @ApiResult(CaseResult)
+  editFinding(@Param('ref', { schema: idParam }) ref: string, @Param('id', { schema: idParam }) id: string, @Body({ schema: FindingInputDto }) body: FindingInputDto) {
+    return this.compliance.editFinding(ref, id, body);
+  }
+
+  @Delete('cases/:ref/findings/:id')
+  @Permission('compliance.case.manage')
+  @ApiOperation({ summary: 'Delete a finding recorded by mistake (kept in the audit log with the reason)' })
+  @ApiResult(CaseResult)
+  deleteFinding(@Param('ref', { schema: idParam }) ref: string, @Param('id', { schema: idParam }) id: string, @Body({ schema: DeleteFindingDto }) body: DeleteFindingDto) {
+    return this.compliance.deleteFinding(ref, id, body.reason);
   }
 
   @Post('cases/:ref/responses')
