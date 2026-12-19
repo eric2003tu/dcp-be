@@ -4,17 +4,20 @@ import { lockKey, lockRow, nextRef, nextValue, type Db } from '../database/tx.js
 import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { Notifier } from '../notifications/notifier.service.js';
-import { AccountsService, type NoticeInput } from '../accounts/accounts.service.js';
 import { FilesService } from '../files/files.service.js';
 import { RuleException, assertFields } from '../common/rule.exception.js';
 import { actsOn, capacity, scopeWhere, type Actor } from '../common/actor.js';
 import { created, meta, touched } from '../common/meta.js';
-import { day, iso, today, toDay } from '../common/dates.js';
+import { day, iso, kigaliToday, today, toDay } from '../common/dates.js';
 import { num, round2, rwf } from '../common/money.js';
 import type { FilesInput } from '../common/schemas.js';
 import type { ShareOffer, SharePayment, SharePayout } from '../generated/prisma/client.js';
 import { dividends } from './dividends.js';
-import { deactivationOn, kigaliToday, overdueSince, planOf, purchasesOf } from './installment-plan.js';
+import { maxSharesPerMember, sharesText } from '../governance/share-limit.js';
+import { NoticesService } from '../accounts/notices.service.js';
+import { deactivationOn, installmentAmount, overdueSince, planOf, purchasesOf } from './installment-plan.js';
+import { withStatus } from './member-fields.js';
+import { isOpenPayment, OPEN_PAYMENT, WITH_COMMITTEE } from './payment-status.js';
 import {
   PAYMENT_METHODS,
   type AddPaymentProofDto,
@@ -24,10 +27,20 @@ import {
   type PayoutStatus,
   type PublishOfferDto,
   type SharePaymentDto,
-  type VerifyPaymentDto,
 } from './dto/share-capital.dto.js';
 
 const MODULE = 'Membership';
+
+const SHARES = '/membership/shares';
+/** Who handles other members' payments: they see all of them. */
+const HANDLES_PAYMENTS = [
+  'membership.contribution.verify',
+  'membership.contribution.sc-verify',
+  'membership.contribution.approve',
+  'membership.commitment.record',
+];
+/** Who sees every return of shares. */
+const HANDLES_PAYOUTS = ['membership.payout.view', 'membership.payout.decide', 'membership.refund.approve', 'membership.refund.pay'];
 
 /** Returns of shares still in progress: a member has at most one. */
 const OPEN_PAYOUT = ['Requested', 'Calculated', 'Approved'];
@@ -41,7 +54,8 @@ const kigaliLabel = (value: Date) =>
 
 /**
  * Share capital: offers the Board publishes, the shares members buy and the
- * payments they make, which the Board verifies on receipt. DCS is not
+ * payments they make, which the Supervisory Committee verifies and the Board
+ * Chair approves (see PaymentChainService). DCS is not
  * connected to a payment provider: members pay by Mobile Money, at the bank
  * or in cash and record the transaction here; only verified payments count.
  */
@@ -53,7 +67,7 @@ export class ShareCapitalService {
     private readonly audit: AuditService,
     private readonly notifier: Notifier,
     private readonly files: FilesService,
-    private readonly accounts: AccountsService,
+    private readonly notices: NoticesService,
   ) {}
 
   offerDto(row: ShareOffer) {
@@ -87,7 +101,10 @@ export class ShareCapitalService {
       status: row.status as SharePaymentDto['status'],
       verifiedBy: row.verifiedBy,
       verifiedOn: day(row.verifiedOn),
+      committeeBy: row.committeeBy,
+      committeeOn: day(row.committeeOn),
       rejectReason: row.rejectReason,
+      commitmentId: row.commitmentId,
       proof: FilesService.refs(row.proof),
     };
   }
@@ -110,6 +127,12 @@ export class ShareCapitalService {
       refundAt: iso(row.refundAt),
       paidBy: row.paidBy,
       paidAt: iso(row.paidAt),
+      losses: num(row.losses),
+      otherDividends: num(row.otherDividends),
+      documents: FilesService.refs(row.documents),
+      payMethod: row.payMethod,
+      payReference: row.payReference,
+      paidOn: day(row.paidOn),
     };
   }
 
@@ -121,15 +144,22 @@ export class ShareCapitalService {
     return rows.map((row) => this.offerDto(row));
   }
 
-  /** Members see their own payments; the Board and oversight see every payment in scope. */
+  /** Members see their own payments; the Board, the Supervisory Committee, the finance staff and oversight see every payment in scope. */
   async payments() {
-    const actor = await this.actors.authorize('membership.contribution.view', 'membership.contribution.verify');
-    const seesAll = this.actors.levelOf('membership.contribution.view') === 'all' || (await this.actors.can('membership.contribution.verify'));
+    const actor = await this.actors.authorize('membership.contribution.view', ...HANDLES_PAYMENTS);
+    const seesAll = await this.seesAllPayments();
     const rows = await this.db.sharePayment.findMany({
       where: { ...scopeWhere(actor.scope), ...(seesAll ? {} : { member: actor.name }) },
       orderBy: [{ date: 'desc' }, { id: 'desc' }],
     });
     return rows.map((row) => this.paymentDto(row));
+  }
+
+  /** Whether the reader handles other members' payments. */
+  async seesAllPayments() {
+    if (this.actors.levelOf('membership.contribution.view') === 'all') return true;
+    for (const key of HANDLES_PAYMENTS) if (await this.actors.can(key)) return true;
+    return false;
   }
 
   /** What the signed-in member owes and has paid. */
@@ -145,14 +175,18 @@ export class ShareCapitalService {
    * installment plan of the shares bought and the arrears, if any.
    */
   async balance(db: Db, cooperativeId: string, name: string, now = kigaliToday()) {
-    const [coop, member, payments] = await Promise.all([
+    const [coop, member, everyPayment, commitments, returned] = await Promise.all([
       db.cooperative.findUniqueOrThrow({ where: { id: cooperativeId }, select: { shareValue: true } }),
       db.member.findFirst({ where: { cooperativeId, name } }),
       db.sharePayment.findMany({ where: { cooperativeId, member: name } }),
+      db.shareCommitment.findMany({ where: { cooperativeId, member: name }, select: { id: true, shareValue: true } }),
+      db.sharePayout.findFirst({ where: { cooperativeId, member: name, status: 'Paid' }, orderBy: { paidAt: 'desc' }, select: { paidAt: true } }),
     ]);
+    // Share capital already returned to the member is settled: only what was paid since counts.
+    const payments = returned?.paidAt ? everyPayment.filter((payment) => payment.createdAt > returned.paidAt!) : everyPayment;
     const shareValue = num(coop.shareValue);
     const paid = round2(payments.filter((p) => p.status === 'Paid').reduce((sum, p) => sum + num(p.amount), 0));
-    const awaiting = payments.filter((p) => p.status === 'Awaiting verification');
+    const awaiting = payments.filter((p) => isOpenPayment(p.status));
     const awaitingAmount = round2(awaiting.reduce((sum, p) => sum + num(p.amount), 0));
     const shares = member?.shares ?? 0;
     const due = round2(shares * shareValue);
@@ -160,11 +194,11 @@ export class ShareCapitalService {
     const offers = offerIds.length
       ? await db.shareOffer.findMany({ where: { id: { in: offerIds } }, select: { id: true, shareValue: true } })
       : [];
-    const valueOf = new Map(offers.map((offer) => [offer.id, num(offer.shareValue)]));
+    const valueOf = new Map([...offers, ...commitments].map((source) => [source.id, num(source.shareValue)]));
     const plan = planOf(
       purchasesOf(
         payments.map((p) => ({ ...p, date: day(p.date) })),
-        (offerId) => valueOf.get(offerId) ?? shareValue,
+        (payment) => valueOf.get(payment.commitmentId || payment.offerId) ?? shareValue,
       ),
       paid,
       awaitingAmount,
@@ -191,38 +225,14 @@ export class ShareCapitalService {
 
   // ── The Board ────────────────────────────────────────────────────────
 
-  async setShareValue(shareValue: number) {
-    const actor = await this.actors.authorize('membership.share-value.set');
-    if (!actor.cooperativeId) throw RuleException.forbidden("Only the cooperative's Board sets the share value.");
-    return this.db.$transaction(async (tx) => {
-      await lockRow(tx, 'Cooperative', actor.cooperativeId);
-      if (await this.openOffer(tx, actor.cooperativeId)) {
-        throw new RuleException('A share offer is open at the current value. Close it before changing the share value.');
-      }
-      const coop = await tx.cooperative.findUniqueOrThrow({ where: { id: actor.cooperativeId } });
-      if (num(coop.shareValue) === shareValue) return { message: 'Nothing changed.', shareValue };
-      await tx.cooperative.update({
-        where: { id: coop.id },
-        data: { shareValue, shareValueSetBy: actor.name, shareValueSetAt: new Date() },
-      });
-      await this.audit.log(
-        actor,
-        {
-          action: 'Set the share value',
-          module: MODULE,
-          recordId: coop.id,
-          detail: `${rwf(num(coop.shareValue))} → ${rwf(shareValue)}${capacity(actor)}`,
-        },
-        tx,
-      );
-      return { message: `One share is now worth ${rwf(shareValue)}.`, shareValue };
-    });
-  }
-
   async publishOffer(input: PublishOfferDto) {
     const actor = await this.actors.authorize('membership.offer.publish');
     if (!actor.cooperativeId) throw RuleException.forbidden("Only the cooperative's Board publishes share offers.");
-    assertFields(input.closesOn < today() ? { closesOn: 'Choose a closing date from today on.' } : {});
+    const limit = await maxSharesPerMember(this.db);
+    assertFields({
+      ...(input.closesOn < today() ? { closesOn: 'Choose a closing date from today on.' } : {}),
+      ...(input.maxShares > limit ? { maxShares: `RCA allows at most ${sharesText(limit)} per member.` } : {}),
+    });
     return this.db.$transaction(async (tx) => {
       await lockKey(tx, `offer:${actor.cooperativeId}`);
       if (await this.openOffer(tx, actor.cooperativeId)) {
@@ -268,68 +278,6 @@ export class ShareCapitalService {
     });
   }
 
-  /**
-   * The Board confirms a payment was received (it then counts, and shares
-   * bought with it are added to the member), or rejects it with a reason.
-   */
-  async verifyPayment(reference: string, input: VerifyPaymentDto) {
-    const actor = await this.actors.authorize('membership.contribution.verify');
-    if (input.decision === 'reject' && input.reason.length < 5) {
-      throw new RuleException('Say why the payment is rejected.', { reason: 'Required (5 characters or more).' });
-    }
-    const result = await this.db.$transaction(async (tx) => {
-      await lockRow(tx, 'SharePayment', reference);
-      const item = await tx.sharePayment.findUnique({ where: { id: reference } });
-      if (!item || !actsOn(actor, item.cooperativeId)) throw RuleException.notFound('Payment not found.');
-      if (item.status !== 'Awaiting verification') throw new RuleException(`The payment is already ${item.status.toLowerCase()}.`);
-      if (item.member === actor.name) throw RuleException.forbidden('You cannot verify your own payment.');
-      const verify = input.decision === 'verify';
-      const row = await tx.sharePayment.update({
-        where: { id: reference },
-        data: {
-          status: verify ? 'Paid' : 'Rejected',
-          verifiedBy: actor.name,
-          verifiedOn: toDay(today()),
-          rejectReason: verify ? '' : input.reason,
-          ...touched(actor),
-        },
-      });
-      if (verify && row.shares > 0) {
-        const member = await tx.member.findFirst({ where: { cooperativeId: row.cooperativeId, name: row.member } });
-        if (!member) throw new RuleException(`${row.member} is not in the member register.`);
-        await tx.member.update({ where: { id: member.id }, data: { shares: { increment: row.shares }, ...touched(actor) } });
-      }
-      await this.audit.log(
-        actor,
-        {
-          action: `${verify ? 'Verified' : 'Rejected'} share payment ${row.id} of ${row.member}`,
-          module: MODULE,
-          recordId: row.id,
-          detail: verify
-            ? `${rwf(num(row.amount))} received${row.shares ? `; ${row.shares} shares added` : ''}${capacity(actor)}`
-            : `Reason: ${input.reason}`,
-        },
-        tx,
-      );
-      return {
-        message: verify
-          ? `Payment verified${row.shares ? `: ${row.shares} shares added to ${row.member}` : ''}.`
-          : 'Payment rejected. The member sees your reason.',
-        payment: this.paymentDto(row),
-      };
-    });
-    const { payment } = result;
-    void this.notifier
-      .payment(payment.cooperativeId, payment.member, {
-        reference: payment.reference,
-        amount: rwf(payment.amount),
-        verified: payment.status === 'Paid',
-        reason: payment.rejectReason,
-      })
-      .catch(() => undefined);
-    return result;
-  }
-
   // ── Members ──────────────────────────────────────────────────────────
 
   /** A member buys shares from the open offer and records the first payment. */
@@ -358,6 +306,7 @@ export class ShareCapitalService {
       if (already + input.shares > offer.maxShares) {
         throw new RuleException(`You can buy ${offer.maxShares - already} more shares in this offer.`, { shares: 'Too many.' });
       }
+      await this.checkLimit(tx, actor.cooperativeId, member, input.shares);
       const total = input.shares * num(offer.shareValue);
       const proof = await this.files.attach(tx, actor, input.proof);
       const reference = `SC-${await nextValue(tx, 'SC', 2400)}`;
@@ -367,7 +316,7 @@ export class ShareCapitalService {
           member: actor.name,
           offerId: offer.id,
           shares: input.shares,
-          amount: Math.ceil(total / input.plan),
+          amount: installmentAmount(total, input.plan),
           type: input.plan === 1 ? 'Full payment' : `Installment 1 of ${input.plan}`,
           installments: input.plan,
           method: input.method,
@@ -383,28 +332,68 @@ export class ShareCapitalService {
           action: `Bought ${row.shares} shares (${row.id}), ${row.type.toLowerCase()} of ${rwf(num(row.amount))}`,
           module: MODULE,
           recordId: row.id,
-          detail: `${row.method}${row.transactionId ? ` · ${row.transactionId}` : ''} · ${proof.length} proof file${proof.length === 1 ? '' : 's'} · awaiting Board verification`,
+          detail: `${row.method}${row.transactionId ? ` · ${row.transactionId}` : ''} · ${proof.length} proof file${proof.length === 1 ? '' : 's'} · awaiting the Supervisory Committee`,
         },
         tx,
       );
+      await this.announcePayment(tx, actor, row);
       return {
-        message: `Payment ${row.id} of ${rwf(num(row.amount))} recorded. The Board verifies it on receipt.`,
+        message: `Payment ${row.id} of ${rwf(num(row.amount))} recorded. The Supervisory Committee verifies it, then the Board Chair approves it.`,
         payment: this.paymentDto(row),
       };
     });
   }
 
-  /** A member pays an installment of the shares they still owe. */
+  /** RCA's limit (R18): the shares held, those waiting for approval and the new ones together. */
+  async checkLimit(db: Db, cooperativeId: string, member: { name: string; shares: number }, adding: number) {
+    const [limit, waiting] = await Promise.all([
+      maxSharesPerMember(db),
+      db.sharePayment.aggregate({ where: { cooperativeId, member: member.name, status: { in: OPEN_PAYMENT } }, _sum: { shares: true } }),
+    ]);
+    const left = Math.max(0, limit - member.shares - (waiting._sum.shares ?? 0));
+    if (adding > left) {
+      throw new RuleException(
+        left ? `At most ${sharesText(left)} more: RCA allows ${sharesText(limit)} per member.` : `RCA allows at most ${sharesText(limit)} per member, and they are all taken.`,
+        { shares: left ? `At most ${left} more.` : 'The limit is reached.' },
+      );
+    }
+  }
+
+  /** Tells the Supervisory Committee that a payment waits for them. */
+  async announcePayment(db: Db, actor: Actor, row: SharePayment) {
+    await this.notices.toHolders(
+      db,
+      row.cooperativeId,
+      'membership.contribution.sc-verify',
+      { kind: 'update', title: `Share payment ${row.id} to verify`, detail: `${row.member}: ${rwf(num(row.amount))} by ${row.method}. Check the proof of payment.`, href: SHARES },
+      { except: row.member },
+    );
+    // Recorded by the Manager, Accountant or Cashier: the member is told.
+    if (row.member !== actor.name) {
+      await this.notices.toPerson(db, row.cooperativeId, row.member, {
+        kind: 'membership',
+        title: `Share payment ${row.id} recorded`,
+        detail: `${actor.name} recorded your payment of ${rwf(num(row.amount))}. Tell the cooperative if this is not right.`,
+        href: '/membership/me',
+      });
+    }
+  }
+
+  /**
+   * A member pays an installment of the shares they still owe, or the
+   * Manager, Accountant or Cashier records it for them.
+   */
   async payInstallment(input: PayInstallmentDto) {
-    const actor = await this.actors.authorize('membership.contribution.installment');
+    const actor = await this.actors.authorize('membership.contribution.installment', 'membership.commitment.record');
     this.checkMethod(input.method, input.transactionId);
     this.checkProof(input.proof);
     if (!actor.cooperativeId) throw RuleException.forbidden('Only members of a cooperative hold shares.');
     return this.db.$transaction(async (tx) => {
-      await lockKey(tx, `shares:${actor.cooperativeId}:${actor.name}`);
-      const balance = await this.balance(tx, actor.cooperativeId, actor.name);
+      const payer = await this.payer(tx, actor, input.memberNumber);
+      await lockKey(tx, `shares:${actor.cooperativeId}:${payer}`);
+      const balance = await this.balance(tx, actor.cooperativeId, payer);
       const owed = round2(balance.outstanding - balance.awaitingAmount + balance.awaitingShares * balance.shareValue);
-      if (owed <= 0) throw new RuleException('You owe nothing on your shares at the moment.');
+      if (owed <= 0) throw new RuleException(payer === actor.name ? 'You owe nothing on your shares at the moment.' : `${payer} owes nothing on their shares at the moment.`);
       if (input.amount > owed) {
         throw new RuleException(`Enter an amount up to ${rwf(owed)}.`, { amount: 'Out of range.' });
       }
@@ -413,7 +402,7 @@ export class ShareCapitalService {
       const row = await tx.sharePayment.create({
         data: {
           ...created(actor, reference),
-          member: actor.name,
+          member: payer,
           amount: input.amount,
           type: input.amount >= owed ? 'Final installment' : 'Installment',
           method: input.method,
@@ -426,18 +415,32 @@ export class ShareCapitalService {
       await this.audit.log(
         actor,
         {
-          action: `Paid ${row.type.toLowerCase()} ${row.id}: ${rwf(num(row.amount))}`,
+          action: `${payer === actor.name ? 'Paid' : `Recorded for ${payer}:`} ${row.type.toLowerCase()} ${row.id}: ${rwf(num(row.amount))}`,
           module: MODULE,
           recordId: row.id,
-          detail: `${row.method}${row.transactionId ? ` · ${row.transactionId}` : ''} · awaiting Board verification`,
+          detail: `${row.method}${row.transactionId ? ` · ${row.transactionId}` : ''} · awaiting the Supervisory Committee`,
         },
         tx,
       );
-      return { message: `Payment ${row.id} recorded. The Board verifies it on receipt.`, payment: this.paymentDto(row) };
+      await this.announcePayment(tx, actor, row);
+      return { message: `Payment ${row.id} recorded. The Supervisory Committee verifies it, then the Board Chair approves it.`, payment: this.paymentDto(row) };
     });
   }
 
-  /** The member adds proof to their own payment while it waits for the Board's verification. */
+  /** Whose payment it is: the signed-in member, or the one a member of staff records it for. */
+  private async payer(db: Db, actor: Actor, memberNumber: string) {
+    if (!memberNumber) return actor.name;
+    const member = await db.member.findUnique({ where: { id: memberNumber } });
+    if (!member || member.cooperativeId !== actor.cooperativeId) {
+      throw new RuleException('Choose a member of the cooperative.', { memberNumber: 'Not in the register.' });
+    }
+    if (member.name !== actor.name && !(await this.actors.can('membership.commitment.record'))) {
+      throw RuleException.forbidden('You can only record your own payments.');
+    }
+    return member.name;
+  }
+
+  /** The member adds proof to their own payment while the Committee still has to verify it. */
   async addProof(reference: string, input: AddPaymentProofDto) {
     const actor = await this.actors.authorize('membership.contribution.full', 'membership.contribution.installment');
     this.checkProof(input.proof);
@@ -447,8 +450,9 @@ export class ShareCapitalService {
       if (!item || !actsOn(actor, item.cooperativeId) || item.member !== actor.name) {
         throw RuleException.notFound('Payment not found.');
       }
-      if (item.status !== 'Awaiting verification') {
-        throw RuleException.conflict(`The payment is already ${item.status === 'Paid' ? 'verified' : 'rejected'}: proof can no longer be added.`);
+      if (!(WITH_COMMITTEE as string[]).includes(item.status)) {
+        const state = { Paid: 'approved', Rejected: 'rejected' }[item.status] ?? 'verified';
+        throw RuleException.conflict(`The payment is already ${state}: proof can no longer be added.`);
       }
       const existing = FilesService.refs(item.proof);
       const added = await this.files.attach(tx, actor, { keep: [], added: input.proof.added });
@@ -465,7 +469,7 @@ export class ShareCapitalService {
         },
         tx,
       );
-      return { message: `Proof added to payment ${row.id}. The Board sees it when verifying.`, payment: this.paymentDto(row) };
+      return { message: `Proof added to payment ${row.id}. The Supervisory Committee sees it when verifying.`, payment: this.paymentDto(row) };
     });
   }
 
@@ -484,20 +488,34 @@ export class ShareCapitalService {
       db.member.aggregate({ where: { cooperativeId: actor.cooperativeId, status: 'Active' }, _sum: { shares: true } }),
     ]);
     const all = totalShares._sum.shares ?? 0;
-    const share = profit && all > 0 && num(profit.profit) > 0 ? round2((num(profit.profit) * balance.shares) / all) : 0;
+    const result = profit && all > 0 ? round2((num(profit.profit) * balance.shares) / all) : 0;
+    // The profit of a year already shared as dividends is not paid twice: what the member
+    // was paid of it comes off; approved dividends of other years are added.
+    const year = profit ? Number(day(profit.to).slice(0, 4)) : 0;
+    const shared = await db.dividendShare.findMany({
+      where: { member: actor.name, settledWith: '', dividend: { cooperativeId: actor.cooperativeId, status: { in: ['Approved', 'Paid'] } } },
+      select: { amount: true, dividend: { select: { year: true, status: true } } },
+    });
+    const received = round2(shared.filter((row) => row.dividend.year === year && row.dividend.status === 'Paid').reduce((sum, row) => sum + num(row.amount), 0));
+    const otherDividends = round2(shared.filter((row) => row.dividend.year !== year && row.dividend.status === 'Approved').reduce((sum, row) => sum + num(row.amount), 0));
+    const share = Math.max(0, round2(result - received));
+    const losses = Math.max(0, -result);
     return {
       member: actor.name,
       shares: balance.shares,
       capital: balance.paid,
       profit: share,
-      total: round2(balance.paid + share),
+      losses,
+      otherDividends,
+      total: Math.max(0, round2(balance.paid + share - losses + otherDividends)),
       basis: profit
-        ? `${balance.shares} of ${all} shares × profit of ${profit.period} (${rwf(num(profit.profit))})`
+        ? `${balance.shares} of ${all} shares × ${losses ? 'loss' : 'profit'} of ${profit.period} (${rwf(Math.abs(num(profit.profit)))})${received ? `, less the dividend of ${rwf(received)} already paid` : ''}`
         : 'No validated profit yet: capital only.',
     };
   }
 
-  async requestPayout(reason: string) {
+  /** The member asks for their shares back; supporting documents are optional. */
+  async requestPayout(reason: string, documents: FilesInput = { keep: [], added: [] }) {
     const actor = await this.actors.authorize('membership.payout.calculate');
     return this.db.$transaction(async (tx) => {
       await lockKey(tx, `shares:${actor.cooperativeId}:${actor.name}`);
@@ -516,7 +534,10 @@ export class ShareCapitalService {
           shares: estimate.shares,
           capital: estimate.capital,
           profit: estimate.profit,
+          losses: estimate.losses,
+          otherDividends: estimate.otherDividends,
           total: estimate.total,
+          documents: await this.files.attach(tx, actor, documents),
           date: toDay(kigaliToday()),
           status: 'Requested',
         },
@@ -526,6 +547,13 @@ export class ShareCapitalService {
         { action: `Requested the return of shares ${row.id}: ${rwf(estimate.total)}`, module: MODULE, recordId: row.id, detail: `${estimate.basis}. Reason: ${reason}` },
         tx,
       );
+      await this.notices.toHolders(
+        tx,
+        actor.cooperativeId,
+        'membership.refund.approve',
+        { kind: 'update', title: `Return of shares ${row.id} to decide`, detail: `${actor.name} asks for ${rwf(estimate.total)} back. Reason: ${reason}`, href: SHARES },
+        { except: actor.name },
+      );
       return {
         message: `Return of ${rwf(estimate.total)} requested. The Board approves it and tells you when to collect the refund.`,
         payout: this.payoutDto(row),
@@ -534,8 +562,9 @@ export class ShareCapitalService {
   }
 
   async payouts() {
-    const actor = await this.actors.authorize('membership.payout.view', 'membership.payout.calculate', 'membership.payout.decide');
-    const seesAll = (await this.actors.can('membership.payout.view')) || (await this.actors.can('membership.payout.decide'));
+    const actor = await this.actors.authorize('membership.payout.calculate', ...HANDLES_PAYOUTS);
+    let seesAll = false;
+    for (const key of HANDLES_PAYOUTS) seesAll ||= await this.actors.can(key);
     const rows = await this.db.sharePayout.findMany({
       where: { ...scopeWhere(actor.scope), ...(seesAll ? {} : { member: actor.name }) },
       orderBy: { date: 'desc' },
@@ -549,7 +578,7 @@ export class ShareCapitalService {
    * notified in DCS and by email.
    */
   async decidePayout(id: string, input: PayoutDecisionDto) {
-    const actor = await this.actors.authorize('membership.payout.decide');
+    const actor = await this.actors.authorize('membership.payout.decide', 'membership.refund.approve');
     const approve = input.decision === 'approve';
     const refundAt = input.refundAt ? kigaliTime(input.refundAt) : null;
     assertFields({
@@ -570,6 +599,7 @@ export class ShareCapitalService {
         data: {
           status: approve ? 'Approved' : 'Rejected',
           decidedBy: actor.name,
+          decidedById: actor.id,
           decidedAt: new Date(),
           decisionReason: input.reason,
           refundAt: approve ? refundAt : null,
@@ -589,7 +619,7 @@ export class ShareCapitalService {
         },
         tx,
       );
-      await this.noticeTo(tx, row.cooperativeId, row.member, {
+      await this.notices.toPerson(tx, row.cooperativeId, row.member, {
         kind: 'membership',
         title: approve ? `Return of shares ${id} approved` : `Return of shares ${id} not approved`,
         detail: approve
@@ -617,9 +647,14 @@ export class ShareCapitalService {
     return answer;
   }
 
-  /** The cashier side confirms the approved refund was paid. */
-  async markPayoutPaid(id: string) {
-    const actor = await this.actors.authorize('finance.transaction.validate');
+  /**
+   * The finance side records that the approved refund was paid: never whoever
+   * approved it. The member's shares are then returned, which ends the
+   * membership.
+   */
+  async markPayoutPaid(id: string, payment: { paidOn?: string; method?: string; reference?: string } = {}) {
+    const actor = await this.actors.authorize('membership.refund.pay', 'finance.transaction.validate');
+    if (payment.paidOn && payment.paidOn > kigaliToday()) throw new RuleException('Enter the day it was paid, not a later one.', { paidOn: 'Not after today.' });
     const result = await this.db.$transaction(async (tx) => {
       await lockRow(tx, 'SharePayout', id);
       const row = await tx.sharePayout.findUnique({ where: { id } });
@@ -631,12 +666,53 @@ export class ShareCapitalService {
         );
       }
       if (row.member === actor.name) throw RuleException.forbidden('Someone else must confirm your own payout.');
+      if (row.decidedById ? row.decidedById === actor.id : row.decidedBy === actor.name) {
+        throw RuleException.forbidden('You approved this return: someone else must pay it.');
+      }
       const updated = await tx.sharePayout.update({
         where: { id },
-        data: { status: 'Paid', paidBy: actor.name, paidAt: new Date(), ...touched(actor) },
+        data: {
+          status: 'Paid',
+          paidBy: actor.name,
+          paidAt: new Date(),
+          paidOn: toDay(payment.paidOn || kigaliToday()),
+          payMethod: payment.method ?? '',
+          payReference: payment.reference ?? '',
+          ...touched(actor),
+        },
       });
-      await this.audit.log(actor, { action: `Marked payout ${id} to ${row.member} paid`, module: MODULE, recordId: id, detail: rwf(num(row.total)) }, tx);
-      await this.noticeTo(tx, row.cooperativeId, row.member, {
+      await this.audit.log(
+        actor,
+        {
+          action: `Marked payout ${id} to ${row.member} paid`,
+          module: MODULE,
+          recordId: id,
+          detail: [rwf(num(row.total)), payment.method, payment.reference].filter(Boolean).join(' · '),
+        },
+        tx,
+      );
+      // The return included the member's approved dividends: they are not paid again with the others.
+      await tx.dividendShare.updateMany({
+        where: { member: row.member, settledWith: '', dividend: { cooperativeId: row.cooperativeId, status: 'Approved' } },
+        data: { settledWith: id },
+      });
+      const member = await tx.member.findFirst({ where: { cooperativeId: row.cooperativeId, name: row.member } });
+      if (member) {
+        const reason = `Shares returned (${id})`;
+        await tx.member.update({
+          where: { id: member.id },
+          data: {
+            shares: 0,
+            status: 'Inactive',
+            statusReason: reason,
+            statusHistory: withStatus(member.statusHistory, { by: actor.name, status: 'Inactive', reason }),
+            overdueSince: null,
+            ...touched(actor),
+          },
+        });
+        await tx.shareCommitment.updateMany({ where: { cooperativeId: row.cooperativeId, member: row.member, status: 'Active' }, data: { status: 'Lapsed', ...touched(actor) } });
+      }
+      await this.notices.toPerson(tx, row.cooperativeId, row.member, {
         kind: 'membership',
         title: `Return of shares ${id} paid`,
         detail: `${rwf(num(row.total))} is recorded as paid to you.`,
@@ -666,15 +742,16 @@ export class ShareCapitalService {
     const actor = await this.actors.authorize('membership.contribution.view', 'membership.payout.calculate');
     if (!actor.cooperativeId) throw RuleException.forbidden('Only members of a cooperative hold shares.');
     const where = { cooperativeId: actor.cooperativeId };
-    const [statements, members, verified] = await Promise.all([
+    const [statements, members, verified, official] = await Promise.all([
       this.db.profitStatement.findMany({ where: { ...where, status: 'Validated', accountId: '' } }),
       this.db.member.findMany({ where: { ...where, status: { not: 'Pending' } }, select: { name: true, shares: true, joined: true } }),
       this.db.sharePayment.findMany({
         where: { ...where, status: 'Paid', shares: { gt: 0 } },
         select: { member: true, shares: true, verifiedOn: true, date: true },
       }),
+      this.db.dividendYear.findMany({ where: { ...where, status: { in: ['Approved', 'Paid'] } }, include: { members: true } }),
     ]);
-    return dividends({
+    const rows = dividends({
       statements: statements.map((row) => ({ period: row.period, from: day(row.from), to: day(row.to), profit: num(row.profit) })),
       holdings: members.map((member) => ({
         name: member.name,
@@ -687,17 +764,29 @@ export class ShareCapitalService {
       member: actor.name,
       today: kigaliToday(),
     });
+    // Once the Board approved a year's dividends, they replace the estimate.
+    return rows.map((row) => {
+      const year = official.find((item) => item.year === row.year);
+      if (!year) return { ...row, paidOn: '' };
+      const mine = year.members.find((item) => item.member === actor.name);
+      return {
+        ...row,
+        profit: num(year.profit),
+        poolRate: num(year.ratePercent) / 100,
+        pool: num(year.distributed),
+        myShares: mine?.paidShares ?? 0,
+        totalShares: year.members.reduce((sum, item) => sum + item.paidShares, 0),
+        myDividend: num(mine?.amount),
+        status: year.status as 'Approved' | 'Paid',
+        periods: year.periods,
+        paidOn: year.paidOn ? day(year.paidOn) : '',
+      };
+    });
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────
 
-  /** An in-app notice to the member's account, if they have one. */
-  private async noticeTo(db: Db, cooperativeId: string, name: string, notice: NoticeInput) {
-    const account = await db.account.findFirst({ where: { cooperativeId, name, status: 'Active' }, select: { id: true } });
-    if (account) await this.accounts.pushNotice(db, account.id, notice);
-  }
-
-  private checkProof(proof: FilesInput) {
+  checkProof(proof: FilesInput) {
     if (!proof.added.length) {
       throw new RuleException('Attach the proof of payment.', { proof: 'Add a photo or screenshot, a PDF or a Word file.' });
     }
@@ -710,7 +799,7 @@ export class ShareCapitalService {
     });
   }
 
-  private checkMethod(method: string, transactionId: string) {
+  checkMethod(method: string, transactionId: string) {
     if (!(PAYMENT_METHODS as readonly string[]).includes(method)) throw new RuleException('Choose how you paid.');
     if (method !== 'Cash at the office' && transactionId.length < 4) {
       throw new RuleException('Enter the transaction ID from the Mobile Money message or the bank slip.', {

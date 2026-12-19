@@ -61,6 +61,43 @@ export function sharesAt(holding: ShareHolding, day: string) {
   return Math.max(0, holding.shares - later);
 }
 
+/**
+ * Shares paid in full: the verified payments cover the purchases in date
+ * order, each at the share value of its offer or commitment.
+ */
+export function fullyPaidShares(purchases: { date: string; shares: number; value: number }[], paid: number) {
+  let left = paid + 0.005;
+  let count = 0;
+  for (const purchase of [...purchases].sort((a, b) => a.date.localeCompare(b.date))) {
+    const covered = purchase.value > 0 ? Math.min(purchase.shares, Math.floor(left / purchase.value)) : purchase.shares;
+    count += covered;
+    left -= covered * purchase.value;
+    if (covered < purchase.shares) break;
+  }
+  return count;
+}
+
+/**
+ * Divides an amount in whole francs in proportion to shares. The francs left
+ * by rounding go to the largest remainders, so the parts always add up to it.
+ */
+export function splitByShares<T extends { shares: number }>(total: number, rows: T[]): (T & { amount: number })[] {
+  const pool = Math.floor(total);
+  const all = rows.reduce((sum, row) => sum + row.shares, 0);
+  if (!all) return [];
+  const parts = rows.map((row, index) => {
+    const exact = (pool * row.shares) / all;
+    return { row, index, amount: Math.floor(exact), remainder: exact - Math.floor(exact) };
+  });
+  let left = pool - parts.reduce((sum, part) => sum + part.amount, 0);
+  for (const part of [...parts].sort((a, b) => b.remainder - a.remainder || a.index - b.index)) {
+    if (left <= 0) break;
+    part.amount += 1;
+    left -= 1;
+  }
+  return parts.map(({ row, amount }) => ({ ...row, amount }));
+}
+
 /** One row per year with a validated profit, newest first. */
 export function dividends(input: {
   statements: Statement[];

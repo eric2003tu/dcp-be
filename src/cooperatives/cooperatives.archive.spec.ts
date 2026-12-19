@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import type { TokenService } from '@nestjs/authentication';
+import type { PasswordHasher, TokenService } from '@nestjs/authentication';
 import type { ActorService } from '../access/actor.service.js';
 import type { AuditService } from '../audit/audit.service.js';
 import type { PrismaService } from '../database/prisma.service.js';
@@ -31,6 +31,7 @@ function setup(coop: Record<string, unknown> | null = { id: 'coop-1', name: 'Aba
     {} as CmisClient,
     tokens as unknown as TokenService,
     notifier as unknown as Notifier,
+    {} as PasswordHasher,
   );
   return { service, tx, audit, tokens, notifier };
 }

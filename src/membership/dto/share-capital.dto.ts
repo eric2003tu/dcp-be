@@ -1,13 +1,40 @@
 import { z } from 'zod';
 import { fileRefSchema, filesInput, isoDay, positiveMoney, recordMetaSchema } from '../../common/schemas.js';
+import { PAYMENT_STATUSES } from '../payment-status.js';
 
 export const PAYMENT_METHODS = ['MTN Mobile Money', 'Airtel Money', 'Bank deposit', 'Cash at the office'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const ShareValueDto = z
-  .object({ shareValue: positiveMoney.refine((value) => value <= 100_000_000, 'Too high.') })
+  .object({
+    shareValue: positiveMoney.refine((value) => value <= 100_000_000, 'Too high.'),
+    /** Number of the General Assembly resolution that set the value. */
+    gaResolution: z.string().trim().max(80).default(''),
+  })
   .meta({ id: 'ShareValue' });
 export type ShareValueDto = z.infer<typeof ShareValueDto>;
+
+export const ShareValueDecisionDto = z
+  .object({
+    decision: z.enum(['approve', 'reject'], 'Choose approve or reject.'),
+    /** Required to reject (5 characters or more). */
+    reason: z.string().trim().max(1000).default(''),
+  })
+  .meta({ id: 'ShareValueDecision' });
+export type ShareValueDecisionDto = z.infer<typeof ShareValueDecisionDto>;
+
+export const ShareValueChangeDto = recordMetaSchema
+  .extend({
+    previous: z.number(),
+    shareValue: z.number(),
+    gaResolution: z.string(),
+    status: z.enum(['Waiting', 'Approved', 'Rejected']),
+    decidedBy: z.string(),
+    decidedAt: z.string(),
+    reason: z.string(),
+  })
+  .meta({ id: 'ShareValueChange' });
+export type ShareValueChangeDto = z.infer<typeof ShareValueChangeDto>;
 
 export const PublishOfferDto = z
   .object({
@@ -42,7 +69,14 @@ export const BuySharesDto = z
 export type BuySharesDto = z.infer<typeof BuySharesDto>;
 
 export const PayInstallmentDto = z
-  .object({ amount: positiveMoney, method, transactionId, proof })
+  .object({
+    amount: positiveMoney,
+    method,
+    transactionId,
+    proof,
+    /** The member the Manager, Accountant or Cashier records the payment for; '' = yourself. */
+    memberNumber: z.string().trim().max(40).default(''),
+  })
   .meta({ id: 'PayInstallment' });
 export type PayInstallmentDto = z.infer<typeof PayInstallmentDto>;
 
@@ -50,19 +84,96 @@ export type PayInstallmentDto = z.infer<typeof PayInstallmentDto>;
 export const AddPaymentProofDto = z.object({ proof }).meta({ id: 'AddPaymentProof' });
 export type AddPaymentProofDto = z.infer<typeof AddPaymentProofDto>;
 
-export const VerifyPaymentDto = z
+export const PaymentStepDto = z
   .object({
-    decision: z.enum(['verify', 'reject']),
-    /** Required to reject. */
+    /** Required to return or reject (5 characters or more). */
     reason: z.string().trim().max(1000).default(''),
+    /** Older clients sent the decision in the body of `/verify`; "reject" is refused there. */
+    decision: z.string().optional(),
   })
-  .meta({ id: 'VerifyPayment' });
-export type VerifyPaymentDto = z.infer<typeof VerifyPaymentDto>;
+  .meta({ id: 'PaymentStep' });
+export type PaymentStepDto = z.infer<typeof PaymentStepDto>;
+
+/** A member's agreement to buy shares and pay them by a plan, with the first payment. */
+export const CreateCommitmentDto = z
+  .object({
+    memberNumber: z.string().trim().min(1, 'Choose the member.').max(40),
+    shares: z.number().int('Enter the number of shares (1 or more).').min(1, 'Enter the number of shares (1 or more).'),
+    /** 1 = paid at once. */
+    installments: z.number().int('Between 1 and 5 installments.').min(1, 'Between 1 and 5 installments.').max(5, 'Between 1 and 5 installments.'),
+    frequency: z.enum(['Week', 'Month'], 'Choose weekly or monthly.'),
+    consent: z.literal(true, 'The member must agree to the commitment.'),
+    firstPayment: z.object({ method, transactionId, amount: positiveMoney, proof }),
+  })
+  .meta({ id: 'CreateCommitment' });
+export type CreateCommitmentDto = z.infer<typeof CreateCommitmentDto>;
+
+export const ShareCommitmentDto = recordMetaSchema
+  .extend({
+    memberNumber: z.string(),
+    member: z.string(),
+    shares: z.number(),
+    shareValue: z.number(),
+    installments: z.number(),
+    frequency: z.enum(['Week', 'Month']),
+    /** Day of the commitment and of the first installment. */
+    start: z.string(),
+    recordedBy: z.string(),
+    status: z.enum(['Active', 'Completed', 'Lapsed']),
+  })
+  .meta({ id: 'ShareCommitment' });
+export type ShareCommitmentDto = z.infer<typeof ShareCommitmentDto>;
 
 export const RequestPayoutDto = z
-  .object({ reason: z.string().trim().min(5, 'Say why the shares are returned.').max(500) })
+  .object({
+    reason: z.string().trim().min(5, 'Say why the shares are returned.').max(500),
+    /** Supporting documents, uploaded first with POST /files. */
+    documents: filesInput,
+  })
   .meta({ id: 'RequestPayout' });
 export type RequestPayoutDto = z.infer<typeof RequestPayoutDto>;
+
+export const PAY_METHODS = ['cash', 'bank', 'mobile-money'] as const;
+/** How an approved return of shares was paid. */
+export const PayRefundDto = z
+  .object({
+    paidOn: z.union([isoDay, z.literal('')]).default(''),
+    method: z.enum(PAY_METHODS, 'Choose how it was paid.').optional(),
+    reference: z.string().trim().max(80).default(''),
+  })
+  .meta({ id: 'PayRefund' });
+export type PayRefundDto = z.infer<typeof PayRefundDto>;
+
+export const RefundDecisionDto = z
+  .object({
+    decision: z.enum(['approve', 'reject'], 'Choose approve or reject.'),
+    reason: z.string().trim().max(1000).default(''),
+    /** Required to approve: the day the member collects the refund. */
+    refundOn: z.union([isoDay, z.literal('')]).default(''),
+  })
+  .meta({ id: 'RefundDecision' });
+export type RefundDecisionDto = z.infer<typeof RefundDecisionDto>;
+
+/** A return of shares, seen as a refund: every amount in RWF. */
+export const RefundDto = z
+  .object({
+    id: z.string(),
+    member: z.string(),
+    status: z.enum(['Requested', 'Approved', 'Rejected', 'Paid']),
+    reason: z.string(),
+    /** Share capital returned. */
+    shares: z.number(),
+    profitShare: z.number(),
+    losses: z.number(),
+    otherDividends: z.number(),
+    total: z.number(),
+    refundOn: z.string(),
+    decidedBy: z.string(),
+    paidBy: z.string(),
+    documents: z.array(fileRefSchema),
+  })
+  .meta({ id: 'Refund' });
+export type RefundDto = z.infer<typeof RefundDto>;
 
 export const PAYOUT_STATUSES = ['Requested', 'Approved', 'Rejected', 'Paid'] as const;
 export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
@@ -107,9 +218,15 @@ export const SharePaymentDto = recordMetaSchema
     method: z.string(),
     transactionId: z.string(),
     date: z.string(),
-    status: z.enum(['Awaiting verification', 'Paid', 'Rejected']),
+    status: z.enum(PAYMENT_STATUSES),
+    /** The Supervisory Committee member who verified it. */
+    committeeBy: z.string(),
+    committeeOn: z.string(),
+    /** The Board Chair (or deputy) who approved or rejected it. */
     verifiedBy: z.string(),
     verifiedOn: z.string(),
+    /** The share commitment it is the first payment of ('' = none). */
+    commitmentId: z.string(),
     rejectReason: z.string(),
     /** Proof of payment the member attached. */
     proof: z.array(fileRefSchema),
@@ -174,6 +291,12 @@ export const PayoutDto = recordMetaSchema
     refundAt: z.string(),
     paidBy: z.string(),
     paidAt: z.string(),
+    losses: z.number(),
+    otherDividends: z.number(),
+    documents: z.array(fileRefSchema),
+    payMethod: z.string(),
+    payReference: z.string(),
+    paidOn: z.string(),
   })
   .meta({ id: 'SharePayout' });
 
@@ -185,6 +308,10 @@ export const PayoutEstimateDto = z
     capital: z.number(),
     /** Share of the last validated profit, by shares held. */
     profit: z.number(),
+    /** Share of the last validated loss. */
+    losses: z.number(),
+    /** Approved dividends not paid yet. */
+    otherDividends: z.number(),
     total: z.number(),
     basis: z.string().describe('How the profit share was calculated'),
   })
@@ -202,9 +329,14 @@ export const DividendDto = z
     myShares: z.number(),
     totalShares: z.number(),
     myDividend: z.number(),
-    /** Declared: the year is over and its profit validated; Provisional: the year is running or not fully covered. */
-    status: z.enum(['Declared', 'Provisional', 'No profit']),
+    /**
+     * Declared: the year is over and its profit validated; Provisional: the year is running or not fully
+     * covered; Approved and Paid: the Board approved the year's dividends (they replace the estimate).
+     */
+    status: z.enum(['Declared', 'Provisional', 'No profit', 'Approved', 'Paid']),
     /** Profit statements the year's profit comes from. */
     periods: z.array(z.string()),
+    /** The day it was paid; '' until then. */
+    paidOn: z.string(),
   })
   .meta({ id: 'Dividend' });

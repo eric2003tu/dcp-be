@@ -14,6 +14,22 @@ export type CmisRegistryItem = {
   }[];
 };
 
+/** A member as DCS sends them to CMIS. */
+export type CmisMemberUpdate = {
+  nationalId: string;
+  firstName: string;
+  lastName: string;
+  gender: string;
+  birthYear: number;
+  phone: string;
+  email: string | null;
+  /** Used only for people CMIS does not know yet. */
+  role: string;
+  shares: number;
+  joinedDate: Date;
+  disability: boolean;
+};
+
 /**
  * Reads CMIS. With `CMIS_API_URL` set, calls
  * `GET {CMIS_API_URL}/cooperatives?search={query}` (bearer token from
@@ -66,6 +82,55 @@ export class CmisClient {
         joinedDate: person.joinedDate?.toISOString().slice(0, 10) ?? null, disability: person.disability,
       })),
     }));
+  }
+
+  /**
+   * Sends members and their shares to the cooperative's CMIS record: updates
+   * those CMIS knows (by National ID) and adds the others, then its totals.
+   * Only the development sandbox takes them: RCA has not documented a way to
+   * write members to CMIS, so with the live registry this says so (502).
+   */
+  async sendMembers(appRefNo: string, members: CmisMemberUpdate[]): Promise<number> {
+    if (!this.isDemo()) {
+      throw new RuleException(
+        'CMIS does not accept member updates from DCS yet: RCA has to open this service. Nothing was sent.',
+        undefined,
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+    return this.db.$transaction(
+      async (tx) => {
+        const record = await tx.cmisCooperative.findUnique({ where: { appRefNo }, include: { people: { select: { id: true, nationalId: true } } } });
+        if (!record) throw new RuleException(`CMIS does not know the cooperative ${appRefNo}. Nothing was sent.`, undefined, HttpStatus.BAD_GATEWAY);
+        const known = new Map(record.people.map((person) => [person.nationalId, person.id]));
+        const fresh = members.filter((member) => !known.has(member.nationalId));
+        for (const { role: _role, ...member } of members) {
+          const id = known.get(member.nationalId);
+          // Their role in CMIS stays: DCS only sends who they are and what they hold.
+          if (id !== undefined) await tx.cmisMember.update({ where: { id }, data: { ...member, isMember: true } });
+        }
+        if (fresh.length) await tx.cmisMember.createMany({ data: fresh.map((member) => ({ ...member, regId: record.regId, isMember: true })) });
+        const people = await tx.cmisMember.findMany({ where: { regId: record.regId, isMember: true } });
+        const youngFrom = new Date().getUTCFullYear() - 35;
+        const shares = people.reduce((sum, person) => sum + person.shares, 0);
+        const youth = people.filter((person) => person.birthYear >= youngFrom).length;
+        await tx.cmisCooperative.update({
+          where: { regId: record.regId },
+          data: {
+            male: people.filter((person) => person.gender === 'Male').length,
+            female: people.filter((person) => person.gender === 'Female').length,
+            totalMembers: people.length,
+            workingWithDisability: people.filter((person) => person.disability).length,
+            youth,
+            adults: people.length - youth,
+            numberOfShares: shares,
+            totalShareCapital: shares * Number(record.shareValue),
+          },
+        });
+        return members.length;
+      },
+      { maxWait: 15_000, timeout: 60_000 },
+    );
   }
 
   /** The CMIS cooperative whose Application Ref. No. or TIN equals `query`, or `null`. */
