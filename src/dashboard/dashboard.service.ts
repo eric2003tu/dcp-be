@@ -5,6 +5,8 @@ import { scopeWhere } from '../common/actor.js';
 import { day, today, toDay } from '../common/dates.js';
 import { num, round2 } from '../common/money.js';
 import { findValueChains } from '../reference/value-chains.js';
+import { OPEN_ACCOUNTS } from '../finance/finance.service.js';
+import { WaitingService } from '../inbox/waiting.service.js';
 
 type Rate = { key: string; label: string; planned: number; completed: number; rate: number | null; rule: string };
 const rate = (completed: number, planned: number) => (planned > 0 ? round2((completed / planned) * 100) : null);
@@ -19,6 +21,7 @@ export class DashboardService {
   constructor(
     private readonly db: PrismaService,
     private readonly actors: ActorService,
+    private readonly waiting: WaitingService,
   ) {}
 
   /**
@@ -93,7 +96,7 @@ export class DashboardService {
 
     if (await this.actors.can('governance.meeting.view')) {
       const meetings = await this.db.meeting.findMany({
-        where: { ...where, date: period, status: { notIn: ['Draft', 'Cancelled'] } },
+        where: { ...where, date: period, status: { notIn: ['Draft', 'Pending', 'Reverted', 'Cancelled'] } },
         select: { status: true },
       });
       add({
@@ -101,7 +104,7 @@ export class DashboardService {
         label: 'Meetings',
         planned: meetings.length,
         completed: meetings.filter((m) => m.status === 'Completed').length,
-        rule: 'Meetings dated this period up to today (drafts and cancelled excluded); completed when the quorum is validated.',
+        rule: 'Published meetings dated this period up to today (cancelled ones excluded); completed when marked held.',
       });
     }
 
@@ -138,7 +141,7 @@ export class DashboardService {
       this.db.plan.findMany({ where: { ...where, status: { not: 'Cancelled' } }, select: { id: true, valueChain: true, planned: true } }),
       this.db.harvest.findMany({ where: { ...where, status: 'Validated' }, select: { planId: true, net: true } }),
       this.db.sale.findMany({ where: { ...where, status: { not: 'Cancelled' } }, select: { quantity: true, amount: true } }),
-      this.db.bankAccount.findMany({ where: { ...where, status: { not: 'Closed' } }, select: { id: true, openingBalance: true } }),
+      this.db.bankAccount.findMany({ where: { ...where, status: { in: OPEN_ACCOUNTS } }, select: { id: true, openingBalance: true } }),
       this.db.transaction.aggregate({ where: { ...where, type: 'Income', status: 'Validated', date: { gte: toDay(`${year}-01-01`) } }, _sum: { amount: true } }),
       this.db.transaction.aggregate({ where: { ...where, type: 'Expense', status: 'Validated', date: { gte: toDay(`${year}-01-01`) } }, _sum: { amount: true } }),
       this.db.transaction.count({ where: { ...where, status: 'Pending validation' } }),
@@ -180,56 +183,7 @@ export class DashboardService {
       },
       finance: { balances, income: num(income._sum.amount), expenses: num(expenses._sum.amount), pendingValidation: pendingTxns },
       valueChains: [...chains.entries()].map(([name, entry]) => ({ name, isic: findValueChains(name)[0]?.isic ?? '', ...entry })),
-      attention: await this.attention(),
+      attention: await this.waiting.counts(actor),
     };
-  }
-
-  /** What waits for the signed-in person: only items their role acts on. */
-  private async attention() {
-    const actor = await this.actors.current();
-    const where = scopeWhere(actor.scope);
-    const items: { key: string; label: string; count: number }[] = [];
-    const add = async (key: string, label: string, permission: string, count: () => Promise<number>) => {
-      if (await this.actors.can(permission)) items.push({ key, label, count: await count() });
-    };
-    await add('plans', 'Production plans to validate', 'production.plan.validate', () =>
-      this.db.plan.count({ where: { ...where, status: 'Pending validation', member: { not: actor.name } } }),
-    );
-    await add('harvests', 'Harvests to validate', 'production.harvest.validate', () =>
-      this.db.harvest.count({ where: { ...where, status: 'Pending validation', member: { not: actor.name } } }),
-    );
-    await add('sales', 'Sales to validate', 'production.sale.validate', () =>
-      this.db.sale.count({ where: { ...where, status: 'Pending validation', member: { not: actor.name } } }),
-    );
-    await add('transactions', 'Transactions to validate', 'finance.transaction.validate', () =>
-      this.db.transaction.count({ where: { ...where, status: 'Pending validation', recordedBy: { not: actor.name } } }),
-    );
-    await add('transfers', 'Transfers to approve', 'finance.transfer.approve', () =>
-      this.db.transfer.count({ where: { ...where, status: 'Pending approval', requestedBy: { not: actor.name } } }),
-    );
-    await add('payments', 'Share payments to verify', 'membership.contribution.verify', () =>
-      this.db.sharePayment.count({ where: { ...where, status: 'Awaiting verification', member: { not: actor.name } } }),
-    );
-    await add('members', 'Members waiting for activation', 'membership.member.activate', () =>
-      this.db.member.count({ where: { ...where, status: 'Pending' } }),
-    );
-    await add('minutes', 'Minutes to validate', 'governance.minutes.validate', () =>
-      this.db.minutes.count({ where: { ...where, status: 'Pending validation' } }),
-    );
-    await add('candidates', 'Candidates to review', 'governance.candidates.review', () =>
-      this.db.election.count({ where: { ...where, status: 'RCA review' } }),
-    );
-    await add('value-chains', 'Value chain requests', 'production.value-chain.approve', () =>
-      this.db.coopValueChain.count({ where: { ...where, status: 'Requested' } }),
-    );
-    await add('actions', 'Corrective actions to verify', 'compliance.action.verify', () =>
-      this.db.correctiveAction.count({ where: { ...where, status: 'Awaiting verification', owner: { not: actor.name } } }),
-    );
-    await add('invitations', 'Meeting invitations to answer', 'governance.invitation.accept', () =>
-      this.db.meetingInvitee.count({
-        where: { name: actor.name, response: 'Pending', meeting: { ...where, status: 'Scheduled', invitationsSentBy: { not: actor.name } } },
-      }),
-    );
-    return items.filter((item) => item.count > 0);
   }
 }
