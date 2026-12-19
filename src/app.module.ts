@@ -19,6 +19,7 @@ import { AdminModule } from './admin/admin.module.js';
 import { CooperativesModule } from './cooperatives/cooperatives.module.js';
 import { FilesModule } from './files/files.module.js';
 import { GovernanceModule } from './governance/governance.module.js';
+import { ElectionPlansModule } from './election-plans/election-plans.module.js';
 import { MembershipModule } from './membership/membership.module.js';
 import { ProductionModule } from './production/production.module.js';
 import { FinanceModule } from './finance/finance.module.js';
@@ -65,6 +66,7 @@ import { ReportsModule } from './reports/reports.module.js';
     CooperativesModule,
     FilesModule,
     GovernanceModule,
+    ElectionPlansModule,
     MembershipModule,
     ProductionModule,
     FinanceModule,
