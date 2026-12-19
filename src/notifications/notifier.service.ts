@@ -1,11 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { html, Mailer, type SafeHtml } from '@nestjs/mail';
+import { html, Mailer, type MailAttachmentInput, type SafeHtml } from '@nestjs/mail';
 import { PrismaService } from '../database/prisma.service.js';
 import type { Env } from '../config/env.js';
 
 type Recipient = { name: string; email: string };
-type Email = { to: Recipient; subject: string; lines: string[]; action?: { label: string; path: string }; extra?: SafeHtml };
+type Email = {
+  to: Recipient;
+  subject: string;
+  lines: string[];
+  action?: { label: string; path: string };
+  extra?: SafeHtml;
+  attachments?: MailAttachmentInput[];
+};
 
 /**
  * Addresses that must never be emailed: the demonstration accounts (seeded on
@@ -62,20 +69,28 @@ export class Notifier {
    * Emails a one-time code and waits for the mail server: unlike the other
    * notifications, the person is waiting for it, so a failure is reported.
    */
-  async code(to: Recipient, input: { purpose: 'sign-in' | 'step-up'; code: string; minutes: number; action?: string }) {
+  async code(to: Recipient, input: { purpose: 'sign-in' | 'step-up' | 'buyer-sign-up'; code: string; minutes: number; action?: string }) {
+    const { name, use, warning } = {
+      'sign-in': {
+        name: 'DCS sign-in code',
+        use: 'Use this code to finish signing in to the Digital Cooperative System:',
+        warning: 'If you did not just sign in, someone knows your password: change it at once.',
+      },
+      'step-up': {
+        name: 'DCS approval code',
+        use: `Use this code to confirm "${input.action ?? 'your decision'}" in the Digital Cooperative System:`,
+        warning: 'If you did not ask for it, change your password at once.',
+      },
+      'buyer-sign-up': {
+        name: 'code for the cooperative market',
+        use: 'Use this code to open your buyer account on the cooperative market:',
+        warning: 'If you did not ask for an account, ignore this email: nothing is opened without the code.',
+      },
+    }[input.purpose];
     const message = this.compose({
       to,
-      subject: input.purpose === 'sign-in' ? `${input.code} is your DCS sign-in code` : `${input.code} is your DCS approval code`,
-      lines: [
-        input.purpose === 'sign-in'
-          ? 'Use this code to finish signing in to the Digital Cooperative System:'
-          : `Use this code to confirm "${input.action ?? 'your decision'}" in the Digital Cooperative System:`,
-        input.code,
-        `It works once, for ${input.minutes} minutes. Never share it: DCS staff will never ask you for it.`,
-        input.purpose === 'sign-in'
-          ? 'If you did not just sign in, someone knows your password: change it at once.'
-          : 'If you did not ask for it, change your password at once.',
-      ],
+      subject: `${input.code} is your ${name}`,
+      lines: [use, input.code, `It works once, for ${input.minutes} minutes. Never share it: DCS staff will never ask you for it.`, warning],
     });
     if (!message) throw new Error(this.undeliverable(to.email) ?? 'This address cannot be emailed.');
     await this.mailer.send(message);
@@ -145,14 +160,46 @@ export class Notifier {
     });
   }
 
+  /** One email to someone outside DCS, e.g. a buyer of the market. */
+  direct(to: Recipient, email: Omit<Email, 'to'>) {
+    this.queue({ to, ...email });
+  }
+
   // ── Governance and shares ────────────────────────────────────────────
+
+  /** The same email to people of the cooperative with an account: by name, or everyone holding one of `roles`. */
+  async people(cooperativeId: string, who: { names?: string[]; roles?: string[] }, email: Omit<Email, 'to'>) {
+    for (const to of await this.accounts(cooperativeId, who)) this.queue({ to, ...email });
+  }
+
+  /** The validated minutes as a PDF, one email per address: people outside DCS too, who never see the others. */
+  minutesReport(
+    addresses: string[],
+    input: { title: string; date: string; cooperative: string; by: string; message: string; pdf: Buffer },
+  ) {
+    for (const email of addresses) {
+      this.queue({
+        // The address is all we know of someone outside DCS.
+        to: { name: email, email },
+        subject: `Minutes: ${input.title}, ${input.date}`,
+        lines: [
+          `${input.by} sends you the validated minutes of "${input.title}" (${input.date}), ${input.cooperative}.`,
+          ...(input.message ? [input.message] : []),
+          'The minutes are attached as a PDF.',
+        ],
+        attachments: [
+          { filename: `Minutes ${input.title} ${input.date}.pdf`.replace(/[^\w .-]/g, ''), content: input.pdf, contentType: 'application/pdf' },
+        ],
+      });
+    }
+  }
 
   /** Emails the invitees who have an account (members without one are invited at the cooperative). */
   async meeting(
     cooperativeId: string,
     names: string[],
     input: {
-      change: 'invited' | 'postponed' | 'resumed' | 'cancelled' | 'updated';
+      change: 'invited' | 'postponed' | 'resumed' | 'cancelled' | 'updated' | 'reminder';
       title: string;
       type: string;
       date: string;
@@ -171,6 +218,7 @@ export class Notifier {
       resumed: `New date: ${input.title} on ${input.date}`,
       cancelled: `Cancelled: ${input.title}`,
       updated: `Changed: ${input.title} on ${input.date}`,
+      reminder: `Please answer: ${input.title} on ${input.date}`,
     }[input.change];
     const first = {
       invited: `You are invited to the ${input.type.toLowerCase()} "${input.title}": ${when}.`,
@@ -178,6 +226,7 @@ export class Notifier {
       resumed: `The ${input.type.toLowerCase()} "${input.title}" has a new date: ${when}.`,
       cancelled: `The ${input.type.toLowerCase()} "${input.title}" is cancelled.`,
       updated: `The ${input.type.toLowerCase()} "${input.title}" changed: ${when}.`,
+      reminder: `You have not answered the invitation to the ${input.type.toLowerCase()} "${input.title}": ${when}.`,
     }[input.change];
     for (const to of recipients) {
       this.queue({
@@ -186,9 +235,9 @@ export class Notifier {
         lines: [
           first,
           ...(input.reason ? [`Reason: ${input.reason}`] : []),
-          ...(input.change === 'invited' || input.change === 'resumed' || input.change === 'updated'
-            ? ['Please confirm or decline in DCS before the meeting starts (a reason is needed to decline).']
-            : []),
+          ...(input.change === 'postponed' || input.change === 'cancelled'
+            ? []
+            : ['Please accept or decline in DCS before the answers close (a reason is needed to decline).']),
         ],
         // The personal link opens this meeting after sign-in; it holds no meeting id.
         action: { label: 'Open the meeting', path: input.links?.[to.name] ?? '/governance/meetings' },
@@ -196,13 +245,9 @@ export class Notifier {
     }
   }
 
-  /** Tells the invitees with an account that the minutes are published (Board-only minutes: `roles` limits who). */
-  async minutesPublished(
-    cooperativeId: string,
-    names: string[],
-    input: { meetingId: string; meetingTitle: string; resolutions: number; roles?: string[] },
-  ) {
-    for (const to of await this.accountsByName(cooperativeId, names, input.roles)) {
+  /** Tells the people who attended, if they have an account, that the minutes are published. */
+  async minutesPublished(cooperativeId: string, names: string[], input: { meetingId: string; meetingTitle: string; resolutions: number }) {
+    for (const to of await this.accountsByName(cooperativeId, names)) {
       this.queue({
         to,
         subject: `Minutes published: ${input.meetingTitle}`,
@@ -222,7 +267,7 @@ export class Notifier {
         subject: `Voting is open: ${input.title}`,
         lines: [
           `Voting is open in "${input.title}" for: ${input.positions.join(', ')}.`,
-          'You have one secret vote per position.',
+          'You have one secret ballot, with a candidate for every position.',
         ],
         action: { label: 'Vote in DCS', path: '/governance/elections' },
       });
@@ -244,7 +289,7 @@ export class Notifier {
     });
   }
 
-  /** The answer to a candidate proposal: the nominee's (consented, refused) or the BOD Secretary's (accepted, declined). */
+  /** The answer to a candidate proposal: the nominee's (consented, refused) or the Supervisory Committee's (accepted, declined). */
   async proposalAnswered(
     cooperativeId: string,
     name: string,
@@ -254,10 +299,10 @@ export class Notifier {
     if (!to) return;
     const who = to.name === input.candidate ? 'You' : input.candidate;
     const first = {
-      consented: `${input.candidate} accepted to stand for ${input.position} in "${input.title}". The BOD Secretary answers the proposal next.`,
+      consented: `${input.candidate} accepted to stand for ${input.position} in "${input.title}". The BOD Secretary checks the requirements, then the Supervisory Committee decides.`,
       refused: `${input.candidate} refused to stand for ${input.position} in "${input.title}".`,
-      accepted: `${who} ${who === 'You' ? 'are' : 'is'} on the candidate list for ${input.position} in "${input.title}". The Board and RCA review the list before it is published.`,
-      declined: `The BOD Secretary declined the proposal of ${input.candidate} for ${input.position} in "${input.title}".`,
+      accepted: `${who} ${who === 'You' ? 'are' : 'is'} on the candidate list for ${input.position} in "${input.title}". The Chair publishes the list next.`,
+      declined: `The Supervisory Committee did not approve ${input.candidate} for ${input.position} in "${input.title}".`,
     }[input.outcome];
     this.queue({
       to,
@@ -409,14 +454,17 @@ export class Notifier {
 
   // ── Helpers ──────────────────────────────────────────────────────────
 
-  /** Active accounts of the cooperative with these names; with `roles`, only accounts holding one of them. */
-  private async accountsByName(cooperativeId: string, names: string[], roles?: string[]): Promise<Recipient[]> {
-    if (!names.length) return [];
-    const rows = await this.db.account.findMany({
-      where: { cooperativeId, status: 'Active', name: { in: names }, ...(roles ? { role: { in: roles } } : {}) },
+  private accountsByName(cooperativeId: string, names: string[]): Promise<Recipient[]> {
+    return this.accounts(cooperativeId, { names });
+  }
+
+  /** Active accounts of the cooperative with these names or roles. */
+  private async accounts(cooperativeId: string, { names, roles }: { names?: string[]; roles?: string[] }): Promise<Recipient[]> {
+    if (!names?.length && !roles?.length) return [];
+    return this.db.account.findMany({
+      where: { cooperativeId, status: 'Active', ...(names ? { name: { in: names } } : {}), ...(roles ? { role: { in: roles } } : {}) },
       select: { name: true, email: true },
     });
-    return rows;
   }
 
   /** Builds the message, or `null` when the recipient must not be emailed. */
@@ -451,6 +499,7 @@ export class Notifier {
       html: body,
       text,
       ...(this.contact ? { replyTo: this.contact } : {}),
+      ...(email.attachments ? { attachments: email.attachments } : {}),
     };
   }
 

@@ -1,6 +1,13 @@
 /** Today as YYYY-MM-DD (UTC), the format every business date uses in the API. */
 export const today = () => new Date().toISOString().slice(0, 10);
 
+/** Today in Kigali (UTC+2, no daylight saving) as YYYY-MM-DD. */
+export const kigaliToday = (now = Date.now()) => new Date(now + 2 * 3_600_000).toISOString().slice(0, 10);
+
+/** Adds days to a YYYY-MM-DD date. */
+export const addDays = (value: string, days: number) =>
+  new Date(Date.parse(`${value}T00:00:00.000Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
 /** A `@db.Date` value as YYYY-MM-DD, or '' when absent. */
 export const day = (value: Date | null | undefined) =>
   value ? value.toISOString().slice(0, 10) : '';

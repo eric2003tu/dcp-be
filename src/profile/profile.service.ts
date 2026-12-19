@@ -4,6 +4,8 @@ import { PrismaService } from '../database/prisma.service.js';
 import type { Tx } from '../database/tx.js';
 import { ActorService } from '../access/actor.service.js';
 import { AuditService } from '../audit/audit.service.js';
+import type { ClientInfo } from '../auth/client-info.js';
+import { SessionsService } from '../auth/sessions.service.js';
 import { AccountsService } from '../accounts/accounts.service.js';
 import { Notifier } from '../notifications/notifier.service.js';
 import { RuleException } from '../common/rule.exception.js';
@@ -33,6 +35,7 @@ export class ProfileService {
     private readonly actors: ActorService,
     private readonly hasher: PasswordHasher,
     private readonly tokens: TokenService,
+    private readonly sessions: SessionsService,
     private readonly audit: AuditService,
     private readonly accounts: AccountsService,
     private readonly notifier: Notifier,
@@ -95,7 +98,7 @@ export class ProfileService {
    * Changes the person's own password (matrix: "Change credentials", password
    * only). Every other device is signed out; this one gets a new token pair.
    */
-  async changePassword(input: ChangePasswordDto) {
+  async changePassword(input: ChangePasswordDto, client: ClientInfo) {
     const actor = await this.actors.authorize('users.credentials.change');
     const account = await this.db.account.findUniqueOrThrow({ where: { id: actor.id } });
     if (!(await this.hasher.verify(input.current, account.passwordHash))) {
@@ -128,7 +131,7 @@ export class ProfileService {
     });
     await this.tokens.revokeAll(actor.id);
     this.notifier.passwordChanged({ name: account.name, email: account.email });
-    const tokens = await this.tokens.issue(actor.id, { method: 'password' });
+    const tokens = await this.sessions.open(actor.id, client, 'password');
     return { message: 'Your password was changed.', ...tokens };
   }
 

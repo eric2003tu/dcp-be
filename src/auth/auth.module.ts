@@ -5,6 +5,7 @@ import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
 import { JwtAuth } from './jwt-auth.provider.js';
 import { PrismaRefreshTokenStore } from './refresh-token.store.js';
+import { SessionsService } from './sessions.service.js';
 
 /**
  * Sign-in, tokens and the session view. `AuthenticationModule.forRootAsync()`
@@ -14,6 +15,7 @@ import { PrismaRefreshTokenStore } from './refresh-token.store.js';
 @Module({
   imports: [AccountsModule, SecurityModule],
   controllers: [AuthController],
-  providers: [AuthService, JwtAuth, PrismaRefreshTokenStore],
+  providers: [AuthService, JwtAuth, PrismaRefreshTokenStore, SessionsService],
+  exports: [SessionsService],
 })
 export class AuthModule {}

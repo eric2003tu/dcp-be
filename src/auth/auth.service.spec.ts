@@ -7,6 +7,7 @@ import type { Notifier } from '../notifications/notifier.service.js';
 import type { CodesService } from '../security/codes.service.js';
 import type { SecuritySettingsService } from '../security/security-settings.service.js';
 import { AuthService } from './auth.service.js';
+import type { SessionsService } from './sessions.service.js';
 
 const account = {
   id: 'acc-1',
@@ -27,6 +28,8 @@ const account = {
   photoFileId: null,
 };
 
+const client = { device: 'Chrome on Windows', ip: '41.186.x.x', place: 'Kigali, Rwanda' };
+
 async function setup({ codeRoles = [] as string[], status = 'Active' } = {}) {
   const row = { ...account, status };
   const db = {
@@ -43,7 +46,7 @@ async function setup({ codeRoles = [] as string[], status = 'Active' } = {}) {
   const access = new AccessService(db);
   await access.reload();
   const hasher = { verify: vi.fn().mockResolvedValue(true), needsRehash: () => false, hash: vi.fn() };
-  const tokens = { issue: vi.fn().mockResolvedValue({ accessToken: 'a', expiresIn: 900, refreshToken: 'r' }) };
+  const sessions = { open: vi.fn().mockResolvedValue({ accessToken: 'a', expiresIn: 900, refreshToken: 'r' }), recordSignIn: vi.fn() };
   const audit = { record: vi.fn() };
   const accounts = { session: vi.fn().mockResolvedValue({ account: {} }) };
   const codes = {
@@ -54,30 +57,32 @@ async function setup({ codeRoles = [] as string[], status = 'Active' } = {}) {
   const service = new AuthService(
     db,
     hasher as unknown as PasswordHasher,
-    tokens as unknown as TokenService,
+    {} as TokenService,
     access,
     audit as unknown as AuditService,
     accounts as unknown as AccountsService,
     {} as Notifier,
     codes as unknown as CodesService,
     security as unknown as SecuritySettingsService,
+    sessions as unknown as SessionsService,
   );
-  return { service, tokens, codes, audit, db };
+  return { service, sessions, codes, audit, db };
 }
 
 describe('AuthService sign-in codes', () => {
   it('signs in with the password alone when the role has no sign-in code', async () => {
-    const { service, tokens, codes } = await setup();
-    const result = await service.signIn({ login: 'g.mutesi', password: 'secret' });
+    const { service, sessions, codes } = await setup();
+    const result = await service.signIn({ login: 'g.mutesi', password: 'secret' }, client);
 
     expect(result).toMatchObject({ accessToken: 'a', refreshToken: 'r' });
     expect(codes.send).not.toHaveBeenCalled();
-    expect(tokens.issue).toHaveBeenCalledWith('acc-1', { method: 'password' });
+    expect(sessions.open).toHaveBeenCalledWith('acc-1', client, 'password');
+    expect(sessions.recordSignIn).toHaveBeenCalledWith('acc-1', true, client);
   });
 
   it('emails a code instead of tokens for the roles chosen by the administrator', async () => {
-    const { service, tokens, codes } = await setup({ codeRoles: ['rca-staff'] });
-    const result = await service.signIn({ login: 'g.mutesi', password: 'secret' });
+    const { service, sessions, codes } = await setup({ codeRoles: ['rca-staff'] });
+    const result = await service.signIn({ login: 'g.mutesi', password: 'secret' }, client);
 
     expect(result).toEqual({
       mfaRequired: true,
@@ -87,31 +92,32 @@ describe('AuthService sign-in codes', () => {
       expiresAt: '2026-12-14T10:05:00.000Z',
     });
     expect(codes.send).toHaveBeenCalledWith(expect.objectContaining({ id: 'acc-1', roleShortName: 'RCA Staff' }), 'sign-in');
-    expect(tokens.issue).not.toHaveBeenCalled();
+    expect(sessions.open).not.toHaveBeenCalled();
   });
 
   it('finishes with the right code and logs how the person signed in', async () => {
-    const { service, tokens, codes, audit } = await setup({ codeRoles: ['rca-staff'] });
-    const result = await service.verifyCode({ challenge: 'challenge-1', code: '123456' });
+    const { service, sessions, codes, audit } = await setup({ codeRoles: ['rca-staff'] });
+    const result = await service.verifyCode({ challenge: 'challenge-1', code: '123456' }, client);
 
     expect(codes.verify).toHaveBeenCalledWith('challenge-1', '123456', 'sign-in');
     expect(result).toMatchObject({ accessToken: 'a' });
-    expect(tokens.issue).toHaveBeenCalledWith('acc-1', { method: 'password+email-code' });
+    expect(sessions.open).toHaveBeenCalledWith('acc-1', client, 'password+email-code');
     expect(audit.record).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'Signed in', detail: 'With the password and an emailed code' }),
     );
   });
 
   it('checks the account again at the code step', async () => {
-    const { service, tokens } = await setup({ codeRoles: ['rca-staff'], status: 'Inactive' });
-    await expect(service.verifyCode({ challenge: 'challenge-1', code: '123456' })).rejects.toThrow('deactivated');
-    expect(tokens.issue).not.toHaveBeenCalled();
+    const { service, sessions } = await setup({ codeRoles: ['rca-staff'], status: 'Inactive' });
+    await expect(service.verifyCode({ challenge: 'challenge-1', code: '123456' }, client)).rejects.toThrow('deactivated');
+    expect(sessions.open).not.toHaveBeenCalled();
   });
 
   it('sends no code for a wrong password', async () => {
-    const { service, codes } = await setup({ codeRoles: ['rca-staff'] });
+    const { service, sessions, codes } = await setup({ codeRoles: ['rca-staff'] });
     (service as unknown as { hasher: { verify: ReturnType<typeof vi.fn> } }).hasher.verify.mockResolvedValue(false);
-    await expect(service.signIn({ login: 'g.mutesi', password: 'wrong' })).rejects.toThrow('incorrect');
+    await expect(service.signIn({ login: 'g.mutesi', password: 'wrong' }, client)).rejects.toThrow('incorrect');
     expect(codes.send).not.toHaveBeenCalled();
+    expect(sessions.recordSignIn).toHaveBeenCalledWith('acc-1', false, client);
   });
 });

@@ -30,11 +30,12 @@ export const AccountNoticeDto = z
   .object({
     id: z.string(),
     at: z.string(),
-    /** membership: shares, arrears and returns of shares; compliance: the person's audit, inspection or dispute requests. */
-    kind: z.enum(['credentials', 'password', 'status', 'reset-request', 'membership', 'compliance']),
+    /** membership: shares, arrears and returns of shares; compliance: the person's audit, inspection or dispute requests; update: a step of any other record (see `href`). */
+    kind: z.enum(['credentials', 'password', 'status', 'reset-request', 'membership', 'compliance', 'update']),
     title: z.string(),
     detail: z.string(),
     about: z.string().optional().describe('Account a reset request is about'),
+    href: z.string().optional().describe('Page of DCS the notice is about'),
   })
   .meta({ id: 'AccountNotice' });
 export type AccountNoticeDto = z.infer<typeof AccountNoticeDto>;
@@ -122,3 +123,29 @@ export const TokensDto = z
   .meta({ id: 'Tokens' });
 
 export const SignInResultDto = TokensDto.extend({ session: SessionDto }).meta({ id: 'SignInResult' });
+
+// ── The person's own sign-ins and devices ──────────────────────────────
+
+export const OwnSignInsQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) });
+export type OwnSignInsQuery = z.infer<typeof OwnSignInsQuery>;
+
+export const OwnSignInDto = z
+  .object({
+    at: z.string(),
+    result: z.enum(['Success', 'Failed']),
+    device: z.string(),
+    ip: z.string().describe('Masked, e.g. 41.186.x.x'),
+    place: z.string().describe("'' when not known"),
+  })
+  .meta({ id: 'OwnSignIn' });
+
+export const DeviceSessionDto = z
+  .object({
+    id: z.string(),
+    device: z.string(),
+    place: z.string(),
+    signedInAt: z.string(),
+    lastActiveAt: z.string(),
+    current: z.boolean().describe('The device this request comes from'),
+  })
+  .meta({ id: 'DeviceSession' });

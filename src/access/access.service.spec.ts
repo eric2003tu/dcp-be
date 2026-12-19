@@ -52,8 +52,10 @@ const change = (key: string, data: Record<string, unknown>) => ({
 describe('AccessService', () => {
   it('applies the published matrix', async () => {
     const access = await accessWith();
-    expect(access.accessFor('bod-chairperson', 'governance.meeting.schedule')).toBe('yes');
-    expect(access.accessFor('bod-vice-chairperson', 'governance.meeting.schedule')).toBe('deputy');
+    expect(access.accessFor('bod-secretary', 'governance.meeting.schedule')).toBe('yes');
+    expect(access.accessFor('bod-chairperson', 'governance.meeting.schedule')).toBeNull();
+    expect(access.accessFor('bod-chairperson', 'governance.meeting.invite')).toBe('yes');
+    expect(access.accessFor('bod-vice-chairperson', 'governance.meeting.invite')).toBe('deputy');
     expect(access.accessFor('member', 'production.harvest.record')).toBe('own');
     expect(access.accessFor('member', 'finance.income.record')).toBeNull();
   });

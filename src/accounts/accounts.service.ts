@@ -7,6 +7,7 @@ import { ActorService } from '../access/actor.service.js';
 import { SESSION_IDLE_TIMEOUT_MS } from '../access/permissions.js';
 import type { AuthUser } from '../auth/auth-user.js';
 import { iso } from '../common/dates.js';
+import { num } from '../common/money.js';
 import { SecuritySettingsService } from '../security/security-settings.service.js';
 import type { AccountDto, AccountNoticeDto, SessionDto } from '../auth/dto/auth.dto.js';
 
@@ -33,6 +34,8 @@ export type NoticeInput = {
   title: string;
   detail: string;
   about?: string;
+  /** Page of DCS the notice is about, e.g. /membership/members. */
+  href?: string;
 };
 
 const MAX_NOTICES = 50;
@@ -102,6 +105,7 @@ export class AccountsService {
       title: row.title,
       detail: row.detail,
       ...(row.about ? { about: row.about } : {}),
+      ...(row.href ? { href: row.href } : {}),
     }));
   }
 
@@ -111,7 +115,7 @@ export class AccountsService {
     const [row, cooperative, notices, scope, security] = await Promise.all([
       this.db.account.findUniqueOrThrow({ where: { id: user.id } }),
       user.cooperativeId
-        ? this.db.cooperative.findUnique({ where: { id: user.cooperativeId }, select: { id: true, name: true } })
+        ? this.db.cooperative.findUnique({ where: { id: user.cooperativeId }, select: { id: true, name: true, expenseLimit: true } })
         : Promise.resolve(null),
       this.notices(user.id),
       this.actors.scopeOf(user),
@@ -121,8 +125,13 @@ export class AccountsService {
       account: this.toDto(row),
       role: this.access.role(user.role),
       roles: this.access.roles(),
-      cooperative,
-      permissions: this.access.granted(user.role),
+      cooperative: cooperative && { id: cooperative.id, name: cooperative.name },
+      // The Chairperson authorises expenses above the cooperative's own limit: the condition says the amount.
+      permissions: this.access.granted(user.role).map((item) =>
+        item.key === 'finance.expense.authorise' && item.level === 'conditional' && cooperative
+          ? { ...item, condition: `Above ${num(cooperative.expenseLimit).toLocaleString('en-US')} RWF` }
+          : item,
+      ),
       scope,
       notices,
       privilegeNotices: this.access.privilegeNoticesFor(user.role),

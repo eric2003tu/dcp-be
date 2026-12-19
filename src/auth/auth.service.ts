@@ -1,5 +1,7 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PasswordHasher, TokenService } from '@nestjs/authentication';
+import type { ClientInfo } from './client-info.js';
+import { SessionsService } from './sessions.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AccessService } from '../access/access.service.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -27,6 +29,7 @@ export class AuthService {
     private readonly notifier: Notifier,
     private readonly codes: CodesService,
     private readonly security: SecuritySettingsService,
+    private readonly sessions: SessionsService,
   ) {}
 
   /**
@@ -37,7 +40,7 @@ export class AuthService {
    * For the roles the System Administrator chose, a right password is only
    * the first step: a 6-digit code is emailed, and `verifyCode` finishes.
    */
-  async signIn({ login, password }: SignInDto) {
+  async signIn({ login, password }: SignInDto, client: ClientInfo) {
     const wanted = login.trim().toLowerCase();
     const found = await this.db.account.findFirst({
       where: { OR: [{ username: wanted }, { email: wanted }] },
@@ -50,6 +53,8 @@ export class AuthService {
         module: MODULE,
         result: 'Failed',
       });
+      // Shown to the account holder, not to whoever tried.
+      if (found) await this.sessions.recordSignIn(found.id, false, client);
       throw new UnauthorizedException(WRONG);
     }
     const role = await this.admit(found);
@@ -67,16 +72,20 @@ export class AuthService {
       );
       return { mfaRequired: true as const, challenge: sent.challenge, channel: 'email' as const, sentTo: sent.sentTo, expiresAt: sent.expiresAt };
     }
-    return this.finish(found, role.shortName, 'password');
+    return this.finish(found, role.shortName, 'password', client);
   }
 
   /** Second sign-in step: the emailed code. Account and role are checked again. */
-  async verifyCode({ challenge, code }: SignInCodeDto) {
-    const accountId = await this.codes.verify(challenge, code, 'sign-in');
+  async verifyCode({ challenge, code }: SignInCodeDto, client: ClientInfo) {
+    const accountId = await this.codes.verify(challenge, code, 'sign-in').catch(async (error: unknown) => {
+      const asked = await this.db.securityCode.findFirst({ where: { id: challenge, purpose: 'sign-in' }, select: { accountId: true } });
+      if (asked) await this.sessions.recordSignIn(asked.accountId, false, client);
+      throw error;
+    });
     const found = await this.db.account.findUnique({ where: { id: accountId } });
     if (!found) throw new UnauthorizedException(WRONG);
     const role = await this.admit(found);
-    return this.finish(found, role.shortName, 'password+email-code');
+    return this.finish(found, role.shortName, 'password+email-code', client);
   }
 
   /** The account and its role must be active, at each step. Returns the role. */
@@ -97,7 +106,7 @@ export class AuthService {
     return role;
   }
 
-  private async finish(found: Account, roleShortName: string, method: 'password' | 'password+email-code') {
+  private async finish(found: Account, roleShortName: string, method: 'password' | 'password+email-code', client: ClientInfo) {
     const lastLoginAt = new Date();
     await this.db.account.update({ where: { id: found.id }, data: { lastLoginAt } });
     await this.audit.record({
@@ -110,7 +119,8 @@ export class AuthService {
       cooperativeId: found.cooperativeId,
       ...(method === 'password' ? {} : { detail: 'With the password and an emailed code' }),
     });
-    const tokens = await this.tokens.issue(found.id, { method });
+    await this.sessions.recordSignIn(found.id, true, client);
+    const tokens = await this.sessions.open(found.id, client, method);
     const session = await this.accounts.session(toAuthUser({ ...found, lastLoginAt }));
     return { ...tokens, session };
   }

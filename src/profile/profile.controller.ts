@@ -8,6 +8,7 @@ import { idParam } from '../common/schemas.js';
 import { AccountDto, TokensDto } from '../auth/dto/auth.dto.js';
 import type { UploadedFile as Upload } from '../files/files.service.js';
 import { ChangePasswordDto, MAX_PHOTO_BYTES, ProfilePhotoResultDto, UpdateProfileDto } from './dto/profile.dto.js';
+import { Client, type ClientInfo } from '../auth/client-info.js';
 import { ProfileService } from './profile.service.js';
 
 @ApiTags('Profile')
@@ -58,8 +59,8 @@ export class ProfileController {
     description: 'Signs out every other device and returns a new token pair for this one.',
   })
   @ApiResult(TokensDto.extend({ message: z.string() }))
-  changePassword(@Body({ schema: ChangePasswordDto }) body: ChangePasswordDto) {
-    return this.profile.changePassword(body);
+  changePassword(@Body({ schema: ChangePasswordDto }) body: ChangePasswordDto, @Client() client: ClientInfo) {
+    return this.profile.changePassword(body, client);
   }
 
   @Delete('notices/:id')
