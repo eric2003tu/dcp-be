@@ -22,6 +22,7 @@ import { GovernanceModule } from './governance/governance.module.js';
 import { ElectionPlansModule } from './election-plans/election-plans.module.js';
 import { MembershipModule } from './membership/membership.module.js';
 import { ProductionModule } from './production/production.module.js';
+import { MarketModule } from './market/market.module.js';
 import { FinanceModule } from './finance/finance.module.js';
 import { AssetsModule } from './assets/assets.module.js';
 import { ComplianceModule } from './compliance/compliance.module.js';
@@ -69,6 +70,7 @@ import { ReportsModule } from './reports/reports.module.js';
     ElectionPlansModule,
     MembershipModule,
     ProductionModule,
+    MarketModule,
     FinanceModule,
     AssetsModule,
     ComplianceModule,
