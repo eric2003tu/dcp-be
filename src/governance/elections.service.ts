@@ -599,7 +599,7 @@ export class ElectionsService {
     return this.db.$transaction(async (tx) => {
       const item = await this.find(tx, actor, id);
       const list = standing(item);
-      let data: Partial<Election>;
+      let data: Prisma.ElectionUpdateInput;
       let message: string;
       switch (step) {
         case 'to-board': {
