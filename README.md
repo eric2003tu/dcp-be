@@ -89,6 +89,7 @@ The System Administrator changes roles and privileges at run time (`/api/roles`,
 | Meeting invitations, postponed, new date, cancelled | invitees with an account |
 | Voting opened | eligible members with an account |
 | Share payment verified or rejected | the member |
+| Weekly summary of what waits for a decision (Mondays, 07:00 Kigali) | each Board Chair |
 
 The System Administrator can check the mail settings with `POST /api/notifications/test-email`.
 
@@ -98,16 +99,19 @@ All routes are under `/api` (the full list, with bodies and examples, is in Swag
 
 | Area | Routes |
 | --- | --- |
-| Auth, profile | `/auth/sign-in`, `/auth/refresh`, `/auth/sign-out`, `/auth/forgot-password`, `/auth/me`, `/profile`, `/profile/password` |
+| Auth, profile | `/auth/sign-in`, `/auth/refresh`, `/auth/sign-out`, `/auth/forgot-password`, `/auth/me`, `/auth/me/sign-ins`, `/auth/me/sessions` (sign a device out), `/profile`, `/profile/password` |
 | Users & access | `/users`, `/users/grantable-roles`, `/users/summary`, `/users/recent-logins`, `/users/{id}/reset-password`, `/users/{id}/status` |
 | Roles & privileges | `/roles`, `/roles/{id}/status`, `/roles/assign`, `/privileges`, `/privileges/cells`, `/privileges/{key}/availability` |
 | Cooperatives | `/cooperatives`, `/cooperatives/registry`, `/cooperatives/portfolio`, `/cooperatives/cmis/lookup`, `/cooperatives/cmis/register` |
-| Governance | `/governance/dashboard`, `/governance/announcements`, `/governance/meetings` (invitations, respond, attendance, quorum), `/governance/minutes`, `/governance/elections` (candidates, Board → RCA → publish, vote), `/governance/rules` |
-| Membership | `/membership/members` (NIDA, status), `/membership/offers`, `/membership/payments` (buy, installment, verify), `/membership/share-value`, `/membership/payouts`, `/membership/documents`, `/membership/me`, `/membership/dashboard` |
-| Production | `/production/seasons`, `/production/catalogue`, `/production/value-chains`, `/production/products`, `/production/plans`, `/production/harvests`, `/production/sales`, `/production/{kind}/{id}/review`, `/production/dashboard` |
-| Finance | `/finance/accounts`, `/finance/transactions` (review, reverse), `/finance/transfers`, `/finance/profits`, `/finance/balance-sheets`, `/finance/ledger` |
+| Governance | `/governance/dashboard`, `/governance/announcements`, `/governance/meetings` (invitations, respond, attendance, quorum), `/governance/minutes`, `/governance/elections` (candidates, Board → RCA → publish, vote), `/governance/rules`, `/governance/rule-documents` |
+| Election plans | `/governance/election-plans` (plan → Supervisory Committee → candidates → vote → results), `/governance/election-requirements`, `/governance/applications`, `/governance/committee-reviews`, `/governance/appeals` |
+| Membership | `/membership/members` (NIDA, status), `/membership/offers`, `/membership/payments` (buy, installment, verify), `/membership/share-value`, `/membership/refunds`, `/membership/payouts`, `/membership/documents`, `/membership/me`, `/membership/dashboard` |
+| Production | `/production/seasons`, `/production/catalogue`, `/production/value-chains`, `/production/products`, `/production/plans`, `/production/harvests`, `/production/sales`, `/production/{kind}/{id}/review`, `/production/consolidations`, `/production/contributions`, `/production/taxes`, `/production/dashboard` |
+| Market | public: `/market/offers`; buyers: `/market/buyers`, `/market/auth/sign-in`, `/market/requests`; cooperatives: `/production/market/offers`, `/production/market/requests` |
+| Finance | `/finance/accounts`, `/finance/transactions` (review, authorise, reverse), `/finance/settings`, `/finance/dividends`, `/finance/transfers`, `/finance/profits`, `/finance/balance-sheets`, `/finance/ledger` |
 | Assets & liabilities | `/assets`, `/assets/depreciation`, `/liabilities`, `/liabilities/{id}/plan`, `/liabilities/{id}/installments/{n}/pay` |
 | Compliance | `/compliance/cases` (and each step), `/compliance/cases/{ref}/report`, `/compliance/ga-items`, `/compliance/reviews`, `/compliance/actions` |
+| Waiting work | `/approvals` (everything the person may decide on, with the request that decides it), `/notifications` (the bell and what was read), `/me/updates` |
 | Cross-cutting | `/dashboard/activities`, `/dashboard/figures`, `/reports`, `/reports/{family}?format=csv`, `/search`, `/files`, `/audit/history`, `/system-logs`, `/system-logs/export` |
 
 ## Project structure
@@ -124,7 +128,8 @@ src/
   access/                the user matrix, roles, AccessService, ActorService, @Permission()
   auth/, profile/, users/, admin/        sign-in, own profile, access chain, roles and privileges
   cooperatives/          CMIS client and checks, registry, RCA portfolio
-  governance/ membership/ production/ finance/ assets/ compliance/
+  governance/ election-plans/ membership/ production/ market/ finance/ assets/ compliance/
+  inbox/                 what waits for each person: approvals, the bell, the weekly summary (`sources/` lists every kind of work)
   dashboard/ reports/ files/ audit/ notifications/ health/
   common/                errors, dates, money, shared schemas, Swagger helpers
 ```

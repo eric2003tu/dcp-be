@@ -253,6 +253,18 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
     "health": "At risk"
   },
   "GovernanceDashboard": {
+    "cooperativeId": "abahuzamugambi",
+    "members": 412,
+    "election": {
+      "electionId": "EL-2026-01",
+      "title": "Supervisory Committee by-election",
+      "votingDay": "2026-06-20",
+      "status": "Closed",
+      "eligible": 401,
+      "voted": 354,
+      "turnoutPercent": 88,
+      "byGender": { "female": 198, "male": 151, "notRecorded": 5 }
+    },
     "elections": {
       "count": 3,
       "held": 2,
@@ -289,6 +301,14 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
       ]
     },
     "meetings": {
+      "total": 6,
+      "held": 4,
+      "upcoming": 1,
+      "pendingInvitations": 0,
+      "postponed": 1,
+      "cancelled": 0,
+      "averageAttendancePercent": 88,
+      "quorumMet": 4,
       "byStatus": {
         "total": 6,
         "completed": 4,
@@ -449,7 +469,17 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
       "shares": 5,
       "nida": "Verified",
       "status": "Active",
-      "statusReason": ""
+      "statusReason": "",
+      "dateOfBirth": "1960-03-08",
+      "email": "jeanne.uwase@example.com",
+      "category": ["Adult"],
+      "location": { "province": "Southern Province", "district": "Huye", "sector": "Maraba", "cell": "Shanga", "village": "Kabuye" },
+      "stage": "Approved",
+      "stageReason": "",
+      "resolution": [],
+      "history": [],
+      "overdueSince": "",
+      "cmisSentAt": ""
     },
     "balance": {
       "shareValue": 5000,
@@ -484,6 +514,9 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
         "transactionId": "",
         "date": "2026-09-10",
         "status": "Awaiting verification",
+        "committeeBy": "",
+        "committeeOn": "",
+        "commitmentId": "",
         "verifiedBy": "",
         "verifiedOn": "",
         "rejectReason": "",
@@ -507,6 +540,9 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
         "transactionId": "",
         "date": "2026-03-10",
         "status": "Paid",
+        "committeeBy": "",
+        "committeeOn": "",
+        "commitmentId": "",
         "verifiedBy": "Emmanuel Habimana",
         "verifiedOn": "2026-03-10",
         "rejectReason": "",
@@ -686,13 +722,17 @@ export const RESPONSE_EXAMPLES: Record<string, unknown> = {
     ],
     "attention": [
       {
-        "key": "plans",
-        "label": "Production plans to validate",
+        "key": "minutes",
+        "label": "Minutes to validate",
+        "detail": "Meeting minutes waiting for validation",
+        "href": "/governance/minutes",
         "count": 2
       },
       {
         "key": "harvests",
         "label": "Harvests to validate",
+        "detail": "Harvest batches recorded by members",
+        "href": "/production/harvests",
         "count": 3
       }
     ]
